@@ -11,20 +11,20 @@
 | Chrome | 在哪一台 | 什麼時候用 | agent 怎麼接 | 人怎麼看 | 分頁 |
 |---|---|---|---|---|---|
 | [headless](#headlessagent-自己的瀏覽器) | 已配置主機（agent 跑在 Windows 主機時就是那台） | 預設：agent 自己操作、驗收、查原因 | `playwright-cli open`；查原因時開在 9222 給 chrome-devtools-mcp | `playwright-cli show`（9377） | 多個 |
-| [獨立 profile](#獨立-profile讓-agent-控你看得到的-chrome) | 個人電腦（任一台都行） | 你坐在前面，要 agent 在你看得到的 Chrome 做事 | CDP 9222：`playwright-cli attach --cdp`、chrome-devtools-mcp | 就是你眼前的視窗 | 多個 |
+| [獨立 profile](#獨立-profile讓-agent-控你看得到的-chrome) | 個人電腦（任一台都行） | 你坐在前面，要 agent 在你看得到的 Chrome 做事 | CDP：`playwright-cli attach --cdp`（好幾台可以同時接）；chrome-devtools-mcp 只接轉到 9222 的那一台 | 就是你眼前的視窗 | 多個 |
 | [插件](#插件獨立-profile日常-profile-都能裝) | 個人電腦（獨立 profile 或日常 profile） | 一定要日常 profile 裡的東西（passkey、硬體金鑰、裝置 SSO），或你不在 tailnet | `playwright-extension-attach`（relay 轉到 9555；tailnet 外加 `--tunnel`）；[同一台 Windows](#同一台-windows本機直接接) 直接 `playwright-cli attach --extension` | 就是你眼前的視窗 | 多個（收在一個分頁群組） |
 
 - **獨立 profile 和日常 profile 是兩支 Chrome。** Chrome 136 起，日常 profile 不能開 debug port，
   一定要另一個 `--user-data-dir`（[Chrome 官方說明](https://developer.chrome.com/blog/remote-debugging-port)）。
   日常 profile 只能靠插件接。插件裝在獨立 profile 也行：你不在 tailnet、開不了 9222 的 ssh 轉發時，就走插件。
-- **9222 是通用的 CDP 入口**：`playwright-cli attach --cdp` 操作、chrome-devtools-mcp 查原因，接的是同一個 port。
-  chrome-devtools-mcp 的設定寫死 `127.0.0.1:9222`，所以當下佔著 9222 的那支 Chrome 就是它查的那支。
+- **chrome-devtools-mcp 只看 9222**：它的設定寫死 `127.0.0.1:9222`，所以當下佔著 9222 的那支 Chrome 就是它查的那支。
+  `playwright-cli attach --cdp` 接哪個 port 都行：`remote-access up browser` 每台各挑一個 port，好幾台的獨立 profile 能同時接。
 
 ## port 與驗證
 
 | port | 是什麼 | 誰定的 | 驗證 |
 |---|---|---|---|
-| 9222 | Chrome 的 CDP（headless 或獨立 profile） | 慣例（Chrome 沒有預設，要自己給 `--remote-debugging-port`）；我們固定用它，因為 `mcp.yaml` 寫死 | **沒有**：連得到就能操作整支 Chrome，包括它的登入 |
+| 9222 | Chrome 的 CDP（headless 或獨立 profile） | 慣例（Chrome 沒有預設，要自己給 `--remote-debugging-port`）；我們固定用它，因為 `mcp.yaml` 寫死。`remote-access up browser` 轉到已配置主機時另挑 18000–18099 的 port，見[獨立 profile](#獨立-profile讓-agent-控你看得到的-chrome) | **沒有**：連得到就能操作整支 Chrome，包括它的登入 |
 | 9377 | `playwright-cli show`（看 agent 的畫面、接手） | 我們選的（`show --port` 沒有預設，`0` 是隨機） | **沒有**：連得到就能操作 |
 | 9555 | 插件的 relay | 我們選的（relay 本身每次隨機；tailnet 內 `playwright-extension-attach` 轉到這台的 9555，ssh 指令才能固定；tailnet 外是你那台的 `cloudflared access tcp` 聽 9555） | connect 網址裡的隨機路徑，拿到完整網址就能接；你在插件畫面按允許（tailnet 內可設插件的 token 省掉這步） |
 | 1080 | 反向 SOCKS（借你的網路） | SOCKS 的慣例 port | **沒有** |
@@ -164,12 +164,17 @@ Register-ScheduledTask -TaskName chrome-agent -Action $action -Principal $princi
 ```
 
 ```bash
-# agent（已配置主機）：叫起 Chrome、把個人電腦的 9222 拉到這台的 9222（-L，你不用開 -R），
-# 再比對這台 9222 接到的是不是那台的 Chrome
+# agent（已配置主機）：叫起 Chrome、把個人電腦的 9222 拉到這台 18000–18099 裡沒被佔的 port（-L，你不用開 -R），
+# 再比對那個 port 接到的是不是那台的 Chrome。印出的「網址：」就是 agent 接的 port；remote-access ps 也列得出來
 remote-access up browser <個人電腦>
+# 要用 chrome-devtools-mcp 查這台：改轉到這台的 9222（同時只能一台；9222 被佔就報錯，不換 port）
+remote-access up browser <個人電腦> --local-port 9222
 # 用完：只關這台的轉發，Chrome 和分頁留在你的桌面
 remote-access down browser <個人電腦>
 ```
+
+好幾台個人電腦可以同時 `up`，每台各一個 port，agent 每台開一個 `playwright-cli -s=<那台的 Host>` 的 session，一台斷線不影響其他台。
+agent 照的步驟在 agent-config 的 [browser-access〈同時接多台〉](https://github.com/henry5720/agent-config/blob/main/skills/browser-access/SKILL.md#同時接多台)，為什麼不做 chrome-devtools-mcp 的多台版見 [agent-config ADR 0002](https://github.com/henry5720/agent-config/blob/main/docs/adr/0002-browser-multi-host-uses-playwright-cli-sessions.md)。
 
 `remote-access` 是 agent-config 的 CLI（`~/.claude/skills/remote-access/scripts/remote-access`），`browser` 的定義在同一個 skill 的 `services.yaml`。
 
@@ -185,7 +190,7 @@ remote-access down browser <個人電腦>
     `[Security.Principal.WindowsIdentity]::GetCurrent().Name` 可以（2026-11-26 henry-laptop）。
   - 自己改寫時變數別叫 `$args`、`$profile`：那是 PowerShell 的自動變數，會被蓋掉。
 
-**連線**：個人電腦的 9222 → 已配置主機的 9222。你在桌面開的，由你開 `-R`；用上面的 task 叫起的，由 `remote-access up browser` 開（[怎麼打](README.md#ssh-轉發怎麼讀)）。只能走 ssh，見[能怎麼連](#能怎麼連)。
+**連線**：個人電腦的 9222 → 已配置主機的 9222（你在桌面開的，由你開 `-R`）；用上面的 task 叫起的，由 `remote-access up browser` 開到它印出的 port（[怎麼打](README.md#ssh-轉發怎麼讀)）。只能走 ssh，見[能怎麼連](#能怎麼連)。
 
 **已配置主機（agent）接上**：
 
@@ -193,7 +198,7 @@ remote-access down browser <個人電腦>
 # 只有你自己開 -R 時要做：確認接到的是你的 Chrome（有 webSocketDebuggerUrl，而且 User-Agent 不是 HeadlessChrome）
 # 走 remote-access up browser 的話它已經比對過，跳過這行
 curl -s --max-time 3 127.0.0.1:9222/json/version
-# 接上那支 Chrome，之後用 -s=<session> 操作它
+# 接上那支 Chrome，之後用 -s=<session> 操作它；remote-access up browser 開的，9222 換成它印出的 port
 playwright-cli -s=<session> attach --cdp=http://127.0.0.1:9222
 # 開新分頁做事，別 goto 蓋掉你正在看的那頁
 playwright-cli -s=<session> tab-new <網址>
