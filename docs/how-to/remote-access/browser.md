@@ -386,8 +386,8 @@ henry-desktop 的獨立 profile）：
 | 9222 一直不通，Chrome 卻開著 | 同 profile 的 Chrome 早就開著、沒帶 debug port，新參數被吞掉 | 關掉那個 Chrome 視窗，重開 |
 | `remote port forwarding failed`（9222 或 1080） | 已配置主機的 port 被佔 | `ss -ltnp \| grep <port>` 看是誰；另一台的 ssh 或 headless 先收掉 |
 | chrome-devtools-mcp 接到的不是你要的那支 | 9222 同時只有一支 Chrome | `curl 127.0.0.1:9222/json/version` 看 `User-Agent` |
-| `remote-access up browser` 印「接到的不是 <host> 那支」 | 這台 9222 轉到的 Chrome 跟那台自己 9222 上的不是同一支（`webSocketDebuggerUrl` 的路徑不同）；`up` 已收掉轉發 | 看它印的 User-Agent 是哪支，收掉那支再重跑 `up` |
-| `remote-access up browser` 印「被別的程式佔著」 | 這台或那台的 9222 有別的程式在聽，常是另一台的 `-R` 或 headless；它不換 port | 照它印的程式名（這台的還附 User-Agent）收掉，再重跑 |
+| `remote-access up browser` 印「接到的不是 <host> 那支」 | 這台轉到的 port（`up` 印的網址）接到的 Chrome 跟那台自己 9222 上的不是同一支（`webSocketDebuggerUrl` 的路徑不同）；`up` 已收掉轉發 | 看它印的 User-Agent 是哪支，收掉那支再重跑 `up` |
+| `remote-access up browser` 印「被別的程式佔著」 | 那台的 9222，或這台要轉到的 port（`--local-port 9222` 時是 9222）有別的程式在聽，常是另一台的 `-R` 或 headless；它不換 port | 照它印的程式名（這台的還附 User-Agent）收掉，再重跑 |
 | `remote-access up browser` 印「比對不了」 | 那台自己的 `webSocketDebuggerUrl` 查不到（ssh 斷、逾時），不代表接錯；轉發留著、exit 1 | 確認 `ssh <host>` 正常後重跑 `up`；不用了就 `down browser <host>` |
 | `remote-access up browser` 印「開著但沒開 9222」 | 那台 chrome-agent profile 的 Chrome 開著、沒帶 debug port | 請使用者關掉那個 Chrome 視窗，再 `up` |
 | `playwright-extension-attach` 說「等了 N 秒沒人連進來」 | `--timeout` 秒內（預設 300，`--tunnel` 600）沒人連進來 | 重跑，用新的網址 |
