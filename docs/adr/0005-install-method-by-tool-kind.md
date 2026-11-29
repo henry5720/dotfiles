@@ -13,7 +13,7 @@
 Windows 主機和 WSL 都要能完整使用 coding agent，用哪一邊由那台的選單決定（2026-11-19 的 grilling，#311）。
 所以 claude、codex 在 Windows 不再標裝不了：照上表走官方 `install.ps1`，跟 Linux 同一個理由（#233：官方 installer 會自己更新）。
 同一台電腦上的 Windows 和 WSL 是兩台機器，各有自己的 `~/.claude`、登入與對話紀錄，不共用；
-skill、MCP、指令檔由 skillshare 在兩邊各自同步，指令檔在 Windows 沒開 Developer Mode 時是複製不是連結。
+skill、MCP、Extras 由 skillshare 在兩邊各自同步，Extras 在 Windows 沒開 Developer Mode 時是複製不是連結。
 
 「這個工具在這個環境走哪個裝法」寫在選裝工具表 `home/.chezmoidata/tool-table.yaml`（spec #315）：每個 OS 一串依序試的裝法，
 腳本與清單只照裝法判斷 `tool-install` 的結果跑，沒有針對單一工具的特例；表上沒有裝法的環境就是裝不了，

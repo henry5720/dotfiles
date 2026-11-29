@@ -766,7 +766,7 @@ class WindowsDeployTest(unittest.TestCase):
         self.assertLess(download, run)
         # 官方 installer 裝的位置
         self.assertIn(r"Join-Path $env:LOCALAPPDATA 'Programs\skillshare\skillshare.exe'", out)
-        # remote 走 HTTPS,init 不照 --targets 加,最後 sync --all(含 MCP 與指令檔)
+        # remote 走 HTTPS,init 不照 --targets 加,最後 sync --all(含 MCP 與 Extras)
         self.assertIn("'https://github.com/henry5720/agent-config.git'", out)
         steps = [out.index(s) for s in ("Invoke-Skillshare init --git-root root --remote $remote --no-copy "
                                         "--no-skill --no-targets }\n", "Invoke-Skillshare install -g\n",

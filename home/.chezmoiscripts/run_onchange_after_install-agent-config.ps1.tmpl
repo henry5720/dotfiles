@@ -13,7 +13,7 @@
        3. 沒有官方位置的 skillshare.exe 就裝(.chezmoitemplates/ps1-official-installer,同 install-official.ps1);
           裝好沒有看 skillshare.exe 在不在,不看 exit code
        4. 從 remote init,再 install -g、sync --all(同 Linux:單講 sync 不含 MCP 與 extras)。
-          targets 由 config.yaml 決定,init 明講 --no-targets。指令檔(extras)沒開 Developer Mode 時
+          targets 由 config.yaml 決定,init 明講 --no-targets。Extras 沒開 Developer Mode 時
           skillshare 自動改成複製,不用設定(官方 troubleshooting/windows 的 file links 那節)
        任何一步失敗記成裝失敗(ps1-skip 的 skip_fail)、exit 0(不然 apply 中止,排在後面的腳本全不會跑),
        apply 最後列出,下次 apply 重跑這支(ps1-retry,ADR 0006)。 */ -}}

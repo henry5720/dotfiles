@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""chezmoi 釘進 skillshare config.yaml 的部分:targets 段與指令檔(Instructions)的 extras 段,都照選單勾的 client 產生。
+"""chezmoi 釘進 skillshare config.yaml 的部分:targets 段與 extras 段,都照選單勾的 client 產生。
 另外驗沒勾的 client 不部署它的設定目錄(.chezmoiignore)。
 
-指令檔內容在 agent-config 的 extras/,由那邊的 tests/ 驗;這裡只驗 config.yaml 釘的內容與 extras 連出來的位置。
+Extras 內容在 agent-config 的 extras/,由那邊的 tests/ 驗;這裡只驗 config.yaml 釘的內容與 extras 連出來的位置。
 """
 import json
 import os
@@ -240,7 +240,7 @@ class SkillshareConfigTest(unittest.TestCase):
         self.assertNotIn(".config\\skillshare", out)
 
     def test_windows_opencode_skips_personal_route(self):
-        # routes/personal 給只有 Linux 的 opencode-personal 用,Windows 不部署它(#318),指令檔也不連過去
+        # routes/personal 給只有 Linux 的 opencode-personal 用,Windows 不部署它(#318),Extras 也不連過去
         self.assertEqual(self.extras_paths(self.run_windows(["opencode", "agent-config"])), [
             "~\\.config\\opencode", "~\\.config\\agent-commit", "~\\.config\\opencode",
         ])
