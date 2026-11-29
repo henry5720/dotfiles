@@ -390,6 +390,7 @@ henry-desktop 的獨立 profile）：
 | `remote-access up browser` 印「被別的程式佔著」 | 那台的 9222，或這台要轉到的 port（`--local-port 9222` 時是 9222）有別的程式在聽，常是另一台的 `-R` 或 headless；它不換 port | 照它印的程式名（這台的還附 User-Agent）收掉，再重跑 |
 | `remote-access up browser` 印「比對不了」 | 那台自己的 `webSocketDebuggerUrl` 查不到（ssh 斷、逾時），不代表接錯；轉發留著、exit 1 | 確認 `ssh <host>` 正常後重跑 `up`；不用了就 `down browser <host>` |
 | `remote-access up browser` 印「開著但沒開 9222」 | 那台 chrome-agent profile 的 Chrome 開著、沒帶 debug port | 請使用者關掉那個 Chrome 視窗，再 `up` |
+| 好幾台同時接時，某台的 `playwright-cli -s=<host>` 指令卡住、不報錯 | 那台斷線（2026-11-29 實測 `tab-list` 卡到 60 秒的外部逾時） | `remote-access ps browser` 看那台是不是「沒通過」；是就 `timeout 30 playwright-cli -s=<host> detach`、`remote-access down browser <host>`，別重試同一個指令 |
 | `playwright-extension-attach` 說「等了 N 秒沒人連進來」 | `--timeout` 秒內（預設 300，`--tunnel` 600）沒人連進來 | 重跑，用新的網址 |
 | `找不到 cloudflared:--tunnel 要它` | agent 那台沒有 cloudflared | 照它印的官方下載頁裝 |
 | `cloudflared 沒開出 trycloudflare.com 網址` | quick tunnel 沒開成，常見是被限流回 `429`；它會印 cloudflared 最後幾行 | 看那幾行，過一陣子重跑 |
