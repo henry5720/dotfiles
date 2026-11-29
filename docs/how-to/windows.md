@@ -138,7 +138,7 @@ uv tool uninstall windows-mcp
 ### agent-config（skillshare）
 
 做的事跟 Linux 一樣（[agent-config](https://github.com/henry5720/agent-config)、[ADR 0003](../adr/0003-agent-instructions-linked-by-skillshare-extras.md)）：skillshare 把 agent-config 的
-skills 同步到勾了的 client、MCP 寫進各 client、指令檔（`CLAUDE.md`、`AGENTS.md`、commit 指引）放到各 client 讀的位置。
+skills 同步到勾了的 client、MCP 寫進各 client、Extras（`CLAUDE.md`、`AGENTS.md`、commit 指引）放到各 client 讀的位置。
 跟 Linux 不同的地方：
 
 | | Linux | Windows |
@@ -146,12 +146,12 @@ skills 同步到勾了的 client、MCP 寫進各 client、指令檔（`CLAUDE.md
 | skillshare 本體 | `~/.local/bin/skillshare` | `%LOCALAPPDATA%\Programs\skillshare\skillshare.exe`（installer 加進使用者 PATH，新開的 shell 才找得到） |
 | 設定與 agent-config 的 clone | `~/.config/skillshare` | `%AppData%\skillshare`（skillshare 在 Windows 的位置；Windows 上不要放 `~\.config\skillshare`，skillshare 會把它整個搬過去） |
 | skills | 連結 | 目錄用 junction，不用 Developer Mode |
-| 指令檔 | 連結 | 有開 Developer Mode 是連結；沒開時 skillshare 自動改成複製，`skillshare status` 顯示 `copy` |
+| Extras | 連結 | 有開 Developer Mode 是連結；沒開時 skillshare 自動改成複製，`skillshare status` 顯示 `copy` |
 
-指令檔是複製的時候，agent-config 的內容改了不會馬上到：`skillshare pull` 之後一定要 `skillshare sync --all`
+Extras 是複製的時候，agent-config 的內容改了不會馬上到：`skillshare pull` 之後一定要 `skillshare sync --all`
 （Linux 也是這兩步，只是連結看不出差別）。之後開了 Developer Mode，再 `sync --all` 一次就換成連結。
 
-多勾一個 client 後 apply，`sync-skillshare.ps1` 會重新 sync，新的 client 拿到 skills 與指令檔。
+多勾一個 client 後 apply，`sync-skillshare.ps1` 會重新 sync，新的 client 拿到 skills 與 Extras。
 `skillshare upgrade` 升級 skillshare 本身。哪些 skill 在 Windows 跑不了、卡在哪，見[Windows 上的 skill](windows-skills.md)。
 
 ### PowerShell

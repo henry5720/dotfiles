@@ -1,9 +1,9 @@
 {{- /* Windows 版的 sync-skillshare(#321),Linux 那支是 sync-skillshare.sh,說明以那份為準。沒勾 agent-config 就渲染成空的。
        config.yaml 釘的 targets、extras(.chezmoitemplates/skillshare-pinned,照勾的 client 與 OS 產生)
-       或 Windows 的 AppData/Roaming/skillshare/modify_config.yaml 本身改了,就跑 skillshare sync --all:新勾的 client 拿到 skills、MCP、指令檔。
+       或 Windows 的 AppData/Roaming/skillshare/modify_config.yaml 本身改了,就跑 skillshare sync --all:新勾的 client 拿到 skills、MCP、Extras。
        兩個 hash 寫在下面的註解,內容變了 run_onchange_ 才重跑(同 Linux)。
        新機器上 install-agent-config(字母序在前)的 sync --all 已經做過,這裡再跑一次無害。
-       沒開 Developer Mode 時指令檔是複製的:agent-config 的內容改了(skillshare pull 之後)也要 sync --all 才會更新。
+       沒開 Developer Mode 時 Extras 是複製的:agent-config 的內容改了(skillshare pull 之後)也要 sync --all 才會更新。
        sync 失敗記成裝失敗(ps1-skip 的 skip_fail)、exit 0,apply 最後列出,下次 apply 重跑這支(ps1-retry,ADR 0006)。
        agent-config 還沒裝好時只印一行跳過:install-agent-config 那支已經記了裝失敗,它重試裝好時自己會 sync --all。
        由 Windows PowerShell 5.1 跑:渲染結果只能有 ASCII。 */ -}}

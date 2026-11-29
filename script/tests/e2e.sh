@@ -590,7 +590,7 @@ scenario_ubuntu() {
     "grep -q 'path: ~/.claude/skills' ~/.config/skillshare/config.yaml && [ -e ~/.agents/skills/e2e-hello ]"
   # skillshare 照勾的 client 產生 targets、extras(#211):勾了 claude、codex,沒勾 opencode
   check "skillshare targets 只有 claude、codex" "$SS_TARGETS_IS '[\"claude\",\"codex\"]'"
-  check "指令檔連到 Claude、Codex 與 agent-commit" \
+  check "Extras 連到 Claude、Codex 與 agent-commit" \
     "[ -L ~/.claude/CLAUDE.md ] && [ -L ~/.codex/AGENTS.md ] && [ -L ~/.config/agent-commit/instructions.md ]"
   check "沒勾 opencode:沒有 ~/.config/opencode、extras 沒有 opencode 的路徑" \
     "[ ! -e ~/.config/opencode ] && ! grep -q opencode ~/.config/skillshare/config.yaml"
