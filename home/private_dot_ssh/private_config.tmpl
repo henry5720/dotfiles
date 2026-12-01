@@ -37,11 +37,9 @@ Host tablet
 
 # 公司的機器,在個人 tailnet。Host 不帶轉發:每條連線都帶的話第二條搶不到 port,
 # 要轉發另打一條,見 docs/how-to/remote-access/README.md。
-# ~/.ssh/company 是公司發的 key(dev-henry.pem 改名),公司的機器都用它。
 Host company-ec2
     HostName company-ec2.tail0fed08.ts.net
     User ubuntu
-    IdentityFile ~/.ssh/company
     IdentitiesOnly yes
 
 # ===============================================================
@@ -51,7 +49,6 @@ Host company-ec2
 Host lianghua
     HostName lianghua.tail29dcee.ts.net
     User user
-    IdentityFile ~/.ssh/company
 
 Host pos2-dev
     HostName pos2-dev.tail29dcee.ts.net
@@ -72,14 +69,12 @@ Host vm-1
     HostName vm-1.mshome.net
     HostKeyAlias vm-1
     User user-1
-    IdentityFile ~/.ssh/company
     ProxyJump lianghua
 
 Host vm-2
     HostName vm-2.mshome.net
     HostKeyAlias vm-2
     User user-1
-    IdentityFile ~/.ssh/company
     ProxyJump lianghua
 
 # 個人電腦的 WSL:經那台 Windows 跳到它的 127.0.0.1:2222(WSL 的 sshd 只聽 127.0.0.1:2222,避開 Windows 的 22)。
@@ -121,5 +116,9 @@ Host desktop henry-desktop laptop henry-laptop phone tablet lianghua pos2-dev ne
     ProxyCommand {{ .chezmoi.homeDir }}/.local/bin/tailscale --socket={{ .chezmoi.homeDir }}/.local/state/tailscale/tailscaled.sock nc %h %p
 {{- end }}
 
+# key 統一在這裡給,每個 Host 都照順序試這兩把;某台要專用的 key 再到那個 Host 段寫 IdentityFile。
+# henry5720 是個人的 key,先試;company-henry 是公司發的(dev-henry.pem 改名),公司的機器和 GitHub 都認。
+# 不存在的檔 ssh 會跳過,所以只放其中一把的機器也能用。
 Host *
     IdentityFile ~/.ssh/henry5720
+    IdentityFile ~/.ssh/company-henry
