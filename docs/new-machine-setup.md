@@ -154,7 +154,8 @@ Termux 不用另外做：第 2.3 節那行本來就先 `pkg upgrade`。之後的
 clone、`chezmoi update` 走 HTTPS，不用 key；要 **push**（dotfiles、agent-config）或從這台
 **連其他機器**（ssh config 裡的 Tailscale 主機、平板）才需要。可以裝完再做。
 
-ssh config 用 `~/.ssh/henry5720`。還沒有就產一把：
+ssh config 的 `Host *` 給每台主機都試兩把 key：個人的 `~/.ssh/henry5720`，和公司發的 `~/.ssh/company-henry`
+（公司的機器、GitHub 都認）。不存在的那把會跳過（印一行 `no such identity`），所以放其中一把就能用。個人的還沒有就產一把：
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
