@@ -37,11 +37,11 @@ Host tablet
 
 # 公司的機器,在個人 tailnet。Host 不帶轉發:每條連線都帶的話第二條搶不到 port,
 # 要轉發另打一條,見 docs/how-to/remote-access/README.md。
-# ~/.ssh/company-ec2 是公司發的 dev-henry.pem,改了檔名。
+# ~/.ssh/company 是公司發的 key(dev-henry.pem 改名),公司的機器都用它。
 Host company-ec2
     HostName company-ec2.tail0fed08.ts.net
     User ubuntu
-    IdentityFile ~/.ssh/company-ec2
+    IdentityFile ~/.ssh/company
     IdentitiesOnly yes
 
 # ===============================================================
@@ -51,6 +51,7 @@ Host company-ec2
 Host lianghua
     HostName lianghua.tail29dcee.ts.net
     User user
+    IdentityFile ~/.ssh/company
 
 Host pos2-dev
     HostName pos2-dev.tail29dcee.ts.net
@@ -67,13 +68,15 @@ Host nettop
 # 量華的 Hyper-V 測試機。IP 在 Default Switch 上,VM 重開機可能會變:連不到先到 lianghua 查 IP
 # (Get-VM 列出每台的 IP)。vm-2 是從 vm-1 複製的,帳號同樣是 user-1。
 Host vm-1
-    HostName 172.22.123.179
+    HostName 172.18.202.147
     User user-1
+    IdentityFile ~/.ssh/company
     ProxyJump lianghua
 
 Host vm-2
-    HostName 172.22.119.172
+    HostName 172.18.206.41
     User user-1
+    IdentityFile ~/.ssh/company
     ProxyJump lianghua
 
 # 個人電腦的 WSL:經那台 Windows 跳到它的 127.0.0.1:2222(WSL 的 sshd 只聽 127.0.0.1:2222,避開 Windows 的 22)。
@@ -103,24 +106,7 @@ Host henry-a1
     HostName 129.80.13.225
     User ubuntu
 
-# 別人的(tenancy B),不要動,見 docs/how-to/oracle-vps.md。a1-fleet-1:hermes gateway、ollama、nginx
-Host hermes
-    HostName 150.136.179.96
-    User henry
-    IdentitiesOnly yes
-
-# 別人的(tenancy B),不要動。a1-fleet-2:openab 的三個 container
-Host openab
-    HostName 158.101.108.0
-    User ubuntu
-    IdentitiesOnly yes
-
-# company-ec2 的備用:tailscale 掛掉時走公網 IP。
-Host company-ec2-public
-    HostName 43.213.197.225
-    User ubuntu
-    IdentityFile ~/.ssh/company-ec2
-    IdentitiesOnly yes
+# 別人的機器(hermes、openab)和 company-ec2-public 是公網 IP,不放 public repo,寫在要連的那台的 ~/.ssh/config.local。
 {{- if includeTemplate "tailscale-userspace" . }}
 
 # ===============================================================
