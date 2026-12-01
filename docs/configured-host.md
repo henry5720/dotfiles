@@ -49,7 +49,7 @@
 
 ```bash
 ssh-keygen -t ed25519           # 個人電腦產一把 key（已經有就跳過），一路 Enter
-cat ~/.ssh/id_ed25519.pub       # 這一行給管理員；沒有 .pub 的那個是私鑰，不要給任何人
+cat ~/.ssh/henry5720.pub       # 這一行給管理員；沒有 .pub 的那個是私鑰，不要給任何人
 ```
 
 Windows 在 PowerShell 照打。

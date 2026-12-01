@@ -2,8 +2,6 @@
 # 要放最上面:寫在某個 Host 段底下的話,只有連那台時才讀得到。
 Include ~/.ssh/config.local
 
-# 不寫 IdentityFile:ssh 用預設的 ~/.ssh/id_ed25519。Host 寫了 IdentityFile,ssh 就不找預設檔。
-
 # ===============================================================
 # 1. GitHub
 # ===============================================================
@@ -39,12 +37,11 @@ Host tablet
 
 # 公司的機器,在個人 tailnet。Host 不帶轉發:每條連線都帶的話第二條搶不到 port,
 # 要轉發另打一條,見 docs/how-to/remote-access/README.md。
-# company-henry.pem 是公司發的;沒有它的機器用 id_ed25519(ssh 會跳過不存在的檔)。
+# ~/.ssh/company-ec2 是公司發的 dev-henry.pem,改了檔名。
 Host company-ec2
     HostName company-ec2.tail0fed08.ts.net
     User ubuntu
-    IdentityFile ~/.ssh/company-henry.pem
-    IdentityFile ~/.ssh/id_ed25519
+    IdentityFile ~/.ssh/company-ec2
     IdentitiesOnly yes
 
 # ===============================================================
@@ -120,10 +117,9 @@ Host openab
 
 # company-ec2 的備用:tailscale 掛掉時走公網 IP。
 Host company-ec2-public
-    HostName 18.141.90.104
+    HostName 43.213.197.225
     User ubuntu
-    IdentityFile ~/.ssh/company-henry.pem
-    IdentityFile ~/.ssh/id_ed25519
+    IdentityFile ~/.ssh/company-ec2
     IdentitiesOnly yes
 {{- if includeTemplate "tailscale-userspace" . }}
 
@@ -135,3 +131,6 @@ Host company-ec2-public
 Host desktop henry-desktop laptop henry-laptop phone tablet lianghua pos2-dev nettop company-ec2
     ProxyCommand {{ .chezmoi.homeDir }}/.local/bin/tailscale --socket={{ .chezmoi.homeDir }}/.local/state/tailscale/tailscaled.sock nc %h %p
 {{- end }}
+
+Host *
+    IdentityFile ~/.ssh/henry5720

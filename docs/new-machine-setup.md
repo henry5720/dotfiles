@@ -154,20 +154,20 @@ Termux 不用另外做：第 2.3 節那行本來就先 `pkg upgrade`。之後的
 clone、`chezmoi update` 走 HTTPS，不用 key；要 **push**（dotfiles、agent-config）或從這台
 **連其他機器**（ssh config 裡的 Tailscale 主機、平板）才需要。可以裝完再做。
 
-ssh config 用 `~/.ssh/id_ed25519`。還沒有就產一把：
+ssh config 用 `~/.ssh/henry5720`。還沒有就產一把：
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
-ssh-keygen -t ed25519 -C "<這台的名字>" -f ~/.ssh/id_ed25519
-cat ~/.ssh/id_ed25519.pub
+ssh-keygen -t ed25519 -C "<這台的名字>" -f ~/.ssh/henry5720
+cat ~/.ssh/henry5720.pub
 ```
 
 Windows（PowerShell）：
 
 ```powershell
 New-Item -ItemType Directory -Force $HOME\.ssh | Out-Null
-ssh-keygen -t ed25519 -C "<這台的名字>" -f $HOME\.ssh\id_ed25519
-Get-Content $HOME\.ssh\id_ed25519.pub
+ssh-keygen -t ed25519 -C "<這台的名字>" -f $HOME\.ssh\henry5720
+Get-Content $HOME\.ssh\henry5720.pub
 ```
 
 公鑰加到要連的地方：
