@@ -41,8 +41,10 @@ Linux、WSL 勾了 openssh-server，以及原生 Termux，每次 `chezmoi apply`
 把還沒有的 key 加進 `~/.ssh/authorized_keys`（權限 600）。帳號在 [`home/.chezmoidata/github.yaml`](../../../home/.chezmoidata/github.yaml)。
 apply 會印「已加入 github.com/<帳號> 的公鑰…這些 key 可以登入這台」。
 
-- 新機器的 key 貼到 GitHub 的 [SSH keys](https://github.com/settings/keys)（為了 git push 本來就要貼），其他台下次 apply 就認得它。
-- 只加不刪：GitHub 上拿掉的 key 不會從各台移除，要收回就到那台刪掉那一行。手動加的 key 不會被洗掉。
+- 新機器產好自己的 key 用 `gh ssh-key add` 加到 GitHub（為了 git push 本來就要加，見 Runbook 的[放 SSH key](../../new-machine-setup.md#22可選放-ssh-key)），其他台下次 apply 就認得它。
+- **GitHub 帳號只放本人裝置的 key。** 放上去的每一把都能登入每台已配置主機；公司發的 key、agent 或程式用的 key 不放。
+- **只加不刪。** GitHub 上拿掉的 key 不會從各台移除。收回一把 key 要兩步：從 GitHub 拿掉，再到每台已配置主機刪掉 `authorized_keys` 裡那一行，
+  例如 `sed -i '/<key 的註解或公鑰片段>/d' ~/.ssh/authorized_keys`。漏掉一台，那把 key 在那台就還能登入。手動加的 key 不會被洗掉。
 - 抓不到（離線、GitHub 掛）或抓到的不像公鑰，apply 照樣成功，只印警告，`authorized_keys` 不動。
 - Windows 不自動加：管理員帳號的 `administrators_authorized_keys` 要系統管理員權限，照[公鑰放哪、權限](#公鑰放哪權限)手動放。
 

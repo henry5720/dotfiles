@@ -154,13 +154,12 @@ Termux 不用另外做：第 2.3 節那行本來就先 `pkg upgrade`。之後的
 clone、`chezmoi update` 走 HTTPS，不用 key；要 **push**（dotfiles、agent-config）或從這台
 **連其他機器**（ssh config 裡的 Tailscale 主機、平板）才需要。可以裝完再做。
 
-ssh config 的 `Host *` 給每台主機都試兩把 key：個人的 `~/.ssh/henry5720`，和公司發的 `~/.ssh/company-henry`
-（公司的機器、GitHub 都認）。不存在的那把會跳過（印一行 `no such identity`），所以放其中一把就能用。個人的還沒有就產一把：
+每台產自己的個人 key，不從別台複製私鑰（規則見 ssh config 開頭，理由見 [ADR 0007](adr/0007-ssh-keys-by-trust-scope.md)）：
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
 ssh-keygen -t ed25519 -C "<這台的名字>" -f ~/.ssh/henry5720
-cat ~/.ssh/henry5720.pub
+gh ssh-key add ~/.ssh/henry5720.pub --title "<這台的名字>"
 ```
 
 Windows（PowerShell）：
@@ -168,14 +167,15 @@ Windows（PowerShell）：
 ```powershell
 New-Item -ItemType Directory -Force $HOME\.ssh | Out-Null
 ssh-keygen -t ed25519 -C "<這台的名字>" -f $HOME\.ssh\henry5720
-Get-Content $HOME\.ssh\henry5720.pub
+gh ssh-key add $HOME\.ssh\henry5720.pub --title "<這台的名字>"
 ```
 
-公鑰加到要連的地方：
-
-- GitHub 的 [SSH keys](https://github.com/settings/keys)。`ssh -T git@github.com` 回 `successfully authenticated` 就對了。
-- 要連的主機：Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 會從 GitHub 自動加，見[GitHub 上的公鑰自動加進來](how-to/remote-access/sshd.md#github-上的公鑰自動加進來)。
+- `gh` 是選裝工具，還沒裝或沒登入就裝完、`gh auth login` 之後再做這步。
+- `gh ssh-key add` 回 `HTTP 404` 或說缺 `admin:public_key`：登入時沒拿這個 scope，跑 `gh auth refresh -h github.com -s admin:public_key` 補上再重跑。
+- `ssh -T git@github.com` 回 `successfully authenticated` 就對了。
+- 其他已配置主機不用手動加：Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 會從 GitHub 自動加，見[GitHub 上的公鑰自動加進來](how-to/remote-access/sshd.md#github-上的公鑰自動加進來)。
   其他照[公鑰放哪、權限](how-to/remote-access/sshd.md#公鑰放哪權限)手動放；Windows 的管理員帳號不在 `~/.ssh`。
+- GitHub 帳號只放本人裝置的 key。公司或客戶發的 key 不加到 GitHub，放到要用它的那台，由 ssh config 指定給要用它的主機。
 
 push 自動走 SSH：chezmoi 部署的 `~/.gitconfig` 有 `url."git@github.com:".pushInsteadOf`，
 HTTPS clone 下來的 repo push 時改寫成 `git@github.com:`，remote 不用改。以前用 SSH clone 的機器
