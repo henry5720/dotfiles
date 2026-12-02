@@ -220,6 +220,12 @@ _Avoid_: 系統服務（保留服務也是）、服務層、背景服務
 人和 agent 做事時開的程序：agent 本身、tsc、vitest、VS Code server、codegraph。平常用多少都行；資源不夠時最先被擠，快滿時從最肥的砍。
 _Avoid_: agent（VS Code server、codegraph 不是 agent）、使用者程序、workload
 
+## ssh 與 key
+
+**信任範圍**:
+一把 key 出事（外洩、被濫用）時會波及的身分與機器，例如本人、公司、客戶、程式。key 照它分：波及的範圍不同，就用不同的 key。見 ADR 0007。
+_Avoid_: 用途（照用途分 key 是被否決的做法）、權限範圍
+
 ## 文件
 
 **Runbook**:

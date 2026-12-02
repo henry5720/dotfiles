@@ -1,3 +1,17 @@
+# ===============================================================
+# ssh 與 key 的規則(改這份之前先讀;為什麼這樣定見 docs/adr/0007-ssh-keys-by-trust-scope.md)
+# ===============================================================
+# 1. 分 key 看信任範圍:一把 key 出事會波及另一群身分或機器,就分成另一把。同一個範圍裡私鑰不複製,
+#    每台產自己的;要多台共用一把,只能透過私鑰不落地的方式(密碼管理器的 SSH agent)。
+# 2. 會寫進每台 authorized_keys 的來源(GitHub 帳號的公鑰)只放本人裝置的 key。
+# 3. 每個 Host 群組都明寫用哪一把 key,並加 IdentitiesOnly yes;Host * 不列 key。
+# 4. 程式用的 key 不寫在這裡:由用到的指令自己指定(GIT_SSH_COMMAND、repo 的 core.sshCommand),
+#    權限只給它需要的。
+# 5. Host 段一律加密進 repo;只在某一台臨時用的,寫在那台不進 git 的 ~/.ssh/config.local。
+# 6. 不是自己的主機,只放它工作需要的 key,例如一個 repo 一把 deploy key。
+# 7. 收回一把 key:從來源(GitHub)拿掉之後,每台的 authorized_keys 也要刪掉那一行,自動同步只加不刪。
+# 下面的 Host 段還沒照規則 3、5 改,#457 會改。
+
 # 只在這台臨時用的 Host 寫 ~/.ssh/config.local(不進 git);沒有這個檔也不報錯。
 # 要放最上面:寫在某個 Host 段底下的話,只有連那台時才讀得到。
 Include ~/.ssh/config.local
@@ -119,6 +133,7 @@ Host desktop henry-desktop laptop henry-laptop phone tablet lianghua pos2-dev ne
 # key 統一在這裡給,每個 Host 都照順序試這兩把;某台要專用的 key 再到那個 Host 段寫 IdentityFile。
 # henry5720 是個人的 key,先試;company-henry 是公司發的(dev-henry.pem 改名),公司的機器和 GitHub 都認。
 # 不存在的檔 ssh 會跳過,所以只放其中一把的機器也能用。
+# 這段違反上面的規則 3,Host 段搬進加密檔、各組明寫 key 時拿掉(#457)。
 Host *
     IdentityFile ~/.ssh/henry5720
     IdentityFile ~/.ssh/company-henry
