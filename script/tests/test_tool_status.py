@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -24,7 +25,9 @@ LEAN = ["zsh", "starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch"]
 TOOLS_PROMPT = "選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）"
 SECRETS = ["--promptString", "git user.name=e2e", "--promptString", "git user.email=e2e@example.com",
            "--promptString", "code-server 密碼=x", "--promptString", "codex-lb API key=x",
-           "--promptString", "Context7 API key（可留空）=", "--promptString", "Graphify API key（可留空）=", "--promptString", "Discord bot token，給 discord MCP（可留空）=", "--promptString", "WakaTime API key（可留空）="]
+           "--promptString", "Context7 API key（可留空）=", "--promptString", "Graphify API key（可留空）=", "--promptString", "Discord bot token，給 discord MCP（可留空）=", "--promptString", "WakaTime API key（可留空）=",
+           "--promptString", "age key（AGE-SECRET-KEY-…，可留空）="]
+AGE_PROMPT = "age key（AGE-SECRET-KEY-…，可留空）"
 
 WSL = {"chezmoi": {"kernel": {"osrelease": "5.15.167.4-microsoft-standard-WSL2"}}}
 ARM = {"chezmoi": {"arch": "arm64"}}
@@ -81,6 +84,13 @@ class ToolStatusTest(unittest.TestCase):
             flags += ["--promptMultichoice", f"{TOOLS_PROMPT}={'/'.join(picked)}"]
         template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
         return self.chezmoi(env, "execute-template", "--init", *flags, stdin=template, check=check)
+
+    def init_age(self, key, data=None, check=True):
+        """全新機器跑 config 樣板,age key 提示回答 key(其他提示同 init)。"""
+        flags = SECRETS[:-2] + ["--promptString", f"{AGE_PROMPT}={key}"]  # age 提示排在 SECRETS 最後
+        flags += ["--promptChoice", f"{USE_PROMPT}=m"]
+        template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
+        return self.chezmoi({}, "execute-template", "--init", *flags, data=data, stdin=template, check=check)
 
     def render(self, env, path, tools):
         template = (self.source / path).read_text(encoding="utf-8")
@@ -1000,6 +1010,61 @@ case "$1" in install) exit {install_rc};; prune) exit {prune_rc};; esac
         self.assertNotIn("pipx", code)
         self.assertNotIn("edge-tts", code)
 
+
+    # ===============================================================
+    # age key:init 時貼,可以留空(#455)
+    # ===============================================================
+    def new_age_key(self):
+        """臨時 age key(chezmoi 內建的 age,不用外部 age 指令):回傳 (私鑰, 公鑰)。"""
+        out = subprocess.run(["chezmoi", "age-keygen"], capture_output=True, text=True, check=True).stdout
+        return (re.search(r"^AGE-SECRET-KEY-\S+$", out, re.M).group(0),
+                re.search(r"^# public key: (\S+)$", out, re.M).group(1))
+
+    def test_age_key_left_empty_writes_no_key_and_no_identity(self):
+        cfg = self.init_age("").stdout
+        self.assertFalse((self.dir / "key.txt").exists())
+        parsed = tomllib.loads(cfg)
+        self.assertNotIn("encryption", parsed)
+        self.assertNotIn("age", parsed)
+        # 記成問過:之後 init 不再問
+        self.assertIs(parsed["data"]["ageKeyAsked"], True)
+
+    def test_age_key_pasted_writes_600_key_and_sets_identity(self):
+        key, public = self.new_age_key()
+        cfg = self.init_age(f" {key} ").stdout
+        key_file = self.dir / "key.txt"
+        self.assertEqual(key_file.read_text(), key + "\n")
+        self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
+        parsed = tomllib.loads(cfg)
+        self.assertEqual(parsed["encryption"], "age")
+        self.assertEqual(parsed["age"], {"identity": str(key_file), "recipient": public})
+        # 這份 config 加密、解密都能用(內建 age)
+        (self.dir / "out.toml").write_text(cfg, encoding="utf-8")
+        cz = ["chezmoi", "--config", str(self.dir / "out.toml")]
+        enc = subprocess.run([*cz, "encrypt"], input="Host fixture\n", capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("fixture", enc)
+        self.assertEqual(subprocess.run([*cz, "decrypt"], input=enc, capture_output=True, text=True,
+                                        check=True).stdout, "Host fixture\n")
+
+    def test_age_key_not_a_key_warns_and_asks_again(self):
+        r = self.init_age("not-a-key")
+        self.assertIn("AGE-SECRET-KEY-", r.stderr)
+        self.assertFalse((self.dir / "key.txt").exists())
+        parsed = tomllib.loads(r.stdout)
+        self.assertNotIn("age", parsed)
+        self.assertNotIn("ageKeyAsked", parsed["data"])
+
+    def test_age_key_not_asked_again_after_left_empty(self):
+        key, _ = self.new_age_key()
+        cfg = self.init_age(key, data={"ageKeyAsked": True}).stdout
+        self.assertFalse((self.dir / "key.txt").exists())
+        self.assertNotIn("age", tomllib.loads(cfg))
+
+    def test_age_key_file_added_later_sets_identity_without_asking(self):
+        key, public = self.new_age_key()
+        (self.dir / "key.txt").write_text(key + "\n")
+        cfg = tomllib.loads(self.init_age("", data={"ageKeyAsked": True}).stdout)
+        self.assertEqual(cfg["age"]["recipient"], public)
 
 if __name__ == "__main__":
     unittest.main()

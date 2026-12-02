@@ -206,6 +206,9 @@ chezmoi 官方的[新機器一行指令](https://www.chezmoi.io/user-guide/daily
 - 憑證：只問勾了的工具用得到的，精簡一個都不問。
 - Git 身分：`git user.name`（預設 `henry`）與 `git user.email`，每台都問。
 - home repo 的位置：預設 `~/code`，每台都問（Windows 也問）。共用 git hook、OpenCode 不用問就能讀的目錄、`codegraph-setup-repo` 掃的目錄都照它。
+- age key：從密碼管理器複製 `AGE-SECRET-KEY-` 開頭那一行貼上；不信任的機器（別人的、客戶的）直接 Enter 留空。
+  有貼的話，ssh config 會多出加密的 Host 段；留空就只有通用設定，之後也不再問。
+  留空之後要補：把 key 存成 `~/.config/chezmoi/key.txt`（權限 600），再跑 `chezmoi init`。理由見 [ADR 0007](adr/0007-ssh-keys-by-trust-scope.md)。
 
 各用途預設勾哪些、勾哪個工具會問哪個憑證、config 怎麼存用途，見[用途與憑證](how-to/machine-use.md)。
 
@@ -375,7 +378,7 @@ cp -r <主 checkout>/.codegraph .codegraph && codegraph sync -q
 | 類別 | 內容 |
 |---|---|
 | **chezmoi 自動恢復** | 基底套件、勾選的選裝工具（含 zsh／插件與預設 shell、starship 提示列）、規則、OpenCode core config、agent preset、`modify_` 設定、`playwright-extension-attach`、`remote-access` 的 symlink、Git 全域 hooks、`codegraph-setup-repo`、Termux 字型。 |
-| **需登入或人工選擇** | 平板上的 app（Termux、Termux:X11）、Windows 字型、SSH private key、chezmoi 的憑證（勾了用得到的工具才問）與 2 個 Git 身分欄位、選裝工具選單、Claude OAuth、`gh auth login`、Claude plugin、Codex WakaTime hook 的首次同意。 |
+| **需登入或人工選擇** | 平板上的 app（Termux、Termux:X11）、Windows 字型、SSH private key、chezmoi 的憑證（勾了用得到的工具才問）、age key（可留空）與 2 個 Git 身分欄位、選裝工具選單、Claude OAuth、`gh auth login`、Claude plugin、Codex WakaTime hook 的首次同意。 |
 | **手動腳本** | Docker、swap、平板桌面、proot Ubuntu 的使用者。 |
 | **各 repo 需重跑** | `codegraph-setup-repo ~/code/<repo>`、該 repo 的 index 與必要 hook 轉接。 |
 

@@ -137,3 +137,10 @@ Host desktop henry-desktop laptop henry-laptop phone tablet lianghua pos2-dev ne
 Host *
     IdentityFile ~/.ssh/henry5720
     IdentityFile ~/.ssh/company-henry
+{{/* 加密的 Host 段(#455):找得到 age key 檔(init 時貼的,見 .chezmoi.toml.tmpl)、加密檔也在,才解密直接插在這裡
+     (不經 Include:有些 IDE 的主機清單不讀 Include)。少一個就只有上面的通用設定,不報錯。
+     .ssh-hosts.age 是 . 開頭,chezmoi 不會把它當 target 部署;改內容用 `chezmoi decrypt`、`chezmoi encrypt`。 */ -}}
+{{- $ageKeyFile := dig "age" "identity" "" .chezmoi.config -}}
+{{- if and $ageKeyFile (stat $ageKeyFile) (stat (joinPath .chezmoi.sourceDir ".ssh-hosts.age")) }}
+{{ include ".ssh-hosts.age" | decrypt -}}
+{{- end -}}

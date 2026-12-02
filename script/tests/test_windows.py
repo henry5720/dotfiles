@@ -136,11 +136,12 @@ class WindowsDeployTest(unittest.TestCase):
         self.home.mkdir()
         self.cfg = Path(self.tmp.name) / "chezmoi.toml"
         self.cfg.write_text("", encoding="utf-8")
+        self.source = ROOT
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def chezmoi(self, os_name, *args, data=None):
+    def chezmoi(self, os_name, *args, data=None, env=None):
         info = {"os": os_name, "homeDir": str(self.home)}
         if os_name == "windows":
             # 真的 Windows 沒有 kernel 欄位。在 WSL 跑測試時它帶著 microsoft,is-wsl 會把這台也算成 wsl,
@@ -148,9 +149,9 @@ class WindowsDeployTest(unittest.TestCase):
             info["kernel"] = {"osrelease": ""}
         override = {"chezmoi": info} | (data or {})
         return subprocess.run([
-            "chezmoi", "--no-tty", "--source", str(ROOT), "--config", str(self.cfg),
+            "chezmoi", "--no-tty", "--source", str(self.source), "--config", str(self.cfg),
             "--destination", str(self.home), "--override-data", json.dumps(override), *args,
-        ], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True).stdout
+        ], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, env=env).stdout
 
     def managed(self, os_name, tools):
         return set(self.chezmoi(os_name, "managed", data={"tools": tools}).split())
@@ -326,6 +327,85 @@ class WindowsDeployTest(unittest.TestCase):
                 jumps.add(g["proxyjump"])
         self.assertEqual(len(jumps), 1)
         self.assertRegex(out, rf"(?m)^Host {re.escape(jumps.pop())}\n")
+
+    # ===============================================================
+    # ssh config:加密的 Host 段(#455)
+    # ===============================================================
+    FAKE_HOSTS = ("Host fake-personal\n    HostName fake-personal.example.test\n"
+                  "    IdentityFile ~/.ssh/personal-fixture\n    IdentitiesOnly yes\n\n"
+                  "Host fake-company\n    HostName 192.0.2.10\n"
+                  "    IdentityFile ~/.ssh/company-fixture\n    IdentitiesOnly yes\n")
+
+    def ssh_g_all(self, out, host):
+        """同 ssh_g,但每個選項保留全部的值(identityfile 會有好幾行)。"""
+        with tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
+            f.write(re.sub(r"^Include .*$", "", out, flags=re.M))
+            f.flush()
+            lines = subprocess.run(["ssh", "-G", "-F", f.name, host], capture_output=True, text=True,
+                                   check=True).stdout.splitlines()
+        g = {}
+        for l in lines:
+            k, v = l.split(" ", 1)
+            g.setdefault(k, []).append(v)
+        return g
+
+    def age_source(self, with_key, with_hosts):
+        """repo 的 home/ 複製一份;with_key 產臨時 age key 寫進 config,with_hosts 加密假的 Host 段放進去。
+        只用 chezmoi 內建的 age:PATH 只放 chezmoi,沒有外部 age 指令。"""
+        tmp = Path(self.tmp.name)
+        self.source = tmp / "src"
+        shutil.copytree(ROOT / "home", self.source, symlinks=True)
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "chezmoi").symlink_to(shutil.which("chezmoi"))
+        env = {**os.environ, "PATH": str(bin_dir)}
+        key_file = tmp / "key.txt"
+        subprocess.run(["chezmoi", "age-keygen", "-o", str(key_file)], env=env, capture_output=True, check=True)
+        public = subprocess.run(["chezmoi", "age-keygen", "-y", str(key_file)], env=env, capture_output=True,
+                                text=True, check=True).stdout.strip()
+        cfg = f'encryption = "age"\n[age]\n    identity = "{key_file}"\n    recipient = "{public}"\n'
+        self.cfg.write_text(cfg, encoding="utf-8")
+        if with_hosts:
+            enc = subprocess.run(["chezmoi", "--config", str(self.cfg), "encrypt"], input=self.FAKE_HOSTS, env=env,
+                                 capture_output=True, text=True, check=True).stdout
+            (self.source / ".ssh-hosts.age").write_text(enc, encoding="utf-8")
+        if not with_key:
+            self.cfg.write_text("", encoding="utf-8")
+        return env
+
+    def render_ssh(self, env):
+        return self.chezmoi("windows", "execute-template",
+                            (self.source / "private_dot_ssh/private_config.tmpl").read_text(encoding="utf-8"),
+                            data={"tools": []}, env=env)
+
+    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
+    def test_encrypted_hosts_decrypted_with_age_key(self):
+        env = self.age_source(with_key=True, with_hosts=True)
+        out = self.render_ssh(env)
+        for host, name, key in (("fake-personal", "fake-personal.example.test", "personal-fixture"),
+                                ("fake-company", "192.0.2.10", "company-fixture")):
+            with self.subTest(host=host):
+                g = self.ssh_g_all(out, host)
+                self.assertEqual(g["hostname"], [name])
+                self.assertEqual(g["identitiesonly"], ["yes"])
+                # 有它那一組的 key。Host * 的兩把 #457 拿掉後應該只剩這一把,到時改成 assertEqual
+                self.assertIn(f"~/.ssh/{key}", g["identityfile"])
+        # 加密檔是 . 開頭,不會被當成 target 部署
+        for os_name in ("windows", "linux"):
+            with self.subTest(os=os_name):
+                self.assertNotIn(".ssh-hosts.age", self.chezmoi(os_name, "managed", data={"tools": []}))
+
+    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
+    def test_ssh_config_without_age_key_or_hosts_file_has_no_encrypted_hosts(self):
+        plain = self.render("home/private_dot_ssh/private_config.tmpl", [])
+        for with_key, with_hosts in ((False, True), (True, False)):
+            with self.subTest(with_key=with_key, with_hosts=with_hosts):
+                self.tearDown()
+                self.setUp()
+                out = self.render_ssh(self.age_source(with_key, with_hosts))
+                # 只有通用設定:跟 repo 現在(沒有加密檔、沒有 key)渲染出來的一樣,ssh -G 看不到假 host 的設定
+                self.assertEqual(out, plain)
+                self.assertEqual(self.ssh_g_all(out, "fake-personal")["hostname"], ["fake-personal"])
 
     # ===============================================================
     # Windows 的 .ps1 腳本:winget 裝 app、mise 裝 CLI、最後列出略過的
