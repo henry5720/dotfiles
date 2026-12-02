@@ -30,7 +30,7 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 | Host 段放密碼管理器的筆記 | 不選 | config 的改動不在 git 裡，沒有 diff、沒辦法 review；沒有桌面的機器每次 apply 都要解鎖密碼管理器 |
 | repo 只放通用設定，Host 段每台手寫 | 不選 | 每台新機器都要手寫一遍，換 tailnet 時每台各改一次 |
 | Host 段全部用 age 加密進 repo | **選** | 改動照樣進 git 歷史；不信任的機器和 fork 的人留空 age key 就只拿到通用設定 |
-| 用密碼保護的 age key | 不選 | 要外部 `age` 指令，Termux 上能不能裝不確定 |
+| 用密碼保護的 age key | 不選 | chezmoi 內建的 age 能用密碼加解密，但 key 加了密碼，每次 apply 都要打一次密碼，或另寫一支 `run_onchange_before` 腳本先把 key 解開；init 時貼一次 key 比較簡單 |
 | chezmoi 內建的 age 加上 init 時貼 key | **選** | 每個 chezmoi 能跑的平台都能解，不用另外裝 `age` |
 | 改寫 git 歷史，清掉舊 commit 裡的客戶資料 | 不選 | 已經有人 clone 或 fork 走了，force push 擋不住；只清現行內容 |
 
@@ -40,3 +40,4 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 - **撤回 key 要逐台做。** authorized_keys 的自動同步只加不刪，從 GitHub 拿掉 key 之後，還要到每台刪掉那一行。
 - **每台新機器多兩步。** 產自己的個人 key、用 `gh ssh-key add` 加到 GitHub；`gh` 沒有 `admin:public_key` scope 時要先補。
 - **舊 commit 裡的客戶資料還在。** 只有現行內容乾淨。
+- **貼上的 key 寫檔時會短暫出現在指令參數裡。** chezmoi 樣板的 `output` 不能接 stdin，key 只能當參數交給寫檔的 shell 或 PowerShell：寫檔那一瞬間，同一台的其他使用者能從 `/proc/<pid>/cmdline` 看到；Windows 開了 PowerShell script block logging 的話，會記進事件記錄。
