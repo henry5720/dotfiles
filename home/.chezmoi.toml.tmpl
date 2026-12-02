@@ -206,7 +206,7 @@
 {{- $ageKeyFile := joinPath $ageKeyDir "key.txt" -}}
 {{- $ageKeyRetry := false -}}
 {{- if and (not (stat $ageKeyFile)) (not (hasKey . "ageKeyAsked")) -}}
-{{-   $ageKey := promptString "age key（AGE-SECRET-KEY-…，可留空）" | trim -}}
+{{-   $ageKey := promptString "age key（AGE-SECRET-KEY-…，可留空）" "" | trim -}}
 {{-   if and $ageKey (not (regexMatch "^AGE-SECRET-KEY-[0-9A-Z-]+$" $ageKey)) -}}
 {{-     warnf "age key 要是 AGE-SECRET-KEY- 開頭的一整行(從密碼管理器複製),這次略過、下次 init 再問" -}}
 {{-     $ageKey = "" -}}
