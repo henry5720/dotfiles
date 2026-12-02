@@ -131,15 +131,17 @@ def parents(paths):
 
 class WindowsDeployTest(unittest.TestCase):
     def setUp(self):
+        self.fresh_dirs()
+
+    def fresh_dirs(self):
+        """新的暫存目錄(家目錄、空 config、source 指回 repo);同一個測試裡要換乾淨環境時再叫一次。"""
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name) / "home"
         self.home.mkdir()
         self.cfg = Path(self.tmp.name) / "chezmoi.toml"
         self.cfg.write_text("", encoding="utf-8")
         self.source = ROOT
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def chezmoi(self, os_name, *args, data=None, env=None):
         info = {"os": os_name, "homeDir": str(self.home)}
@@ -400,8 +402,7 @@ class WindowsDeployTest(unittest.TestCase):
         plain = self.render("home/private_dot_ssh/private_config.tmpl", [])
         for with_key, with_hosts in ((False, True), (True, False)):
             with self.subTest(with_key=with_key, with_hosts=with_hosts):
-                self.tearDown()
-                self.setUp()
+                self.fresh_dirs()
                 out = self.render_ssh(self.age_source(with_key, with_hosts))
                 # 只有通用設定:跟 repo 現在(沒有加密檔、沒有 key)渲染出來的一樣,ssh -G 看不到假 host 的設定
                 self.assertEqual(out, plain)

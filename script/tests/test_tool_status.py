@@ -85,12 +85,15 @@ class ToolStatusTest(unittest.TestCase):
         template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
         return self.chezmoi(env, "execute-template", "--init", *flags, stdin=template, check=check)
 
-    def init_age(self, key, data=None, check=True):
+    def init_age(self, key, data=None, check=True, env={}, path_prepend=None):
         """全新機器跑 config 樣板,age key 提示回答 key(其他提示同 init)。"""
-        flags = SECRETS[:-2] + ["--promptString", f"{AGE_PROMPT}={key}"]  # age 提示排在 SECRETS 最後
+        pairs = [SECRETS[i:i + 2] for i in range(0, len(SECRETS), 2)]
+        flags = [f for p in pairs if not p[1].startswith(f"{AGE_PROMPT}=") for f in p]
+        flags += ["--promptString", f"{AGE_PROMPT}={key}"]
         flags += ["--promptChoice", f"{USE_PROMPT}=m"]
         template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
-        return self.chezmoi({}, "execute-template", "--init", *flags, data=data, stdin=template, check=check)
+        return self.chezmoi(env, "execute-template", "--init", *flags, data=data, stdin=template, check=check,
+                            path_prepend=path_prepend)
 
     def render(self, env, path, tools):
         template = (self.source / path).read_text(encoding="utf-8")
@@ -1059,6 +1062,25 @@ case "$1" in install) exit {install_rc};; prune) exit {prune_rc};; esac
         cfg = self.init_age(key, data={"ageKeyAsked": True}).stdout
         self.assertFalse((self.dir / "key.txt").exists())
         self.assertNotIn("age", tomllib.loads(cfg))
+
+    def test_age_key_on_windows_creates_parent_of_backslash_path_and_restricts_acl(self):
+        """Linux 上跑不了 PowerShell:放一個假的 powershell 記下參數,檢查要它執行的指令。"""
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "powershell"
+        fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.dir}/ps-args"\n')
+        fake.chmod(0o755)
+        key, _ = self.new_age_key()
+        windows = {"chezmoi": {"os": "windows", "kernel": {"osrelease": ""},
+                               "configFile": "C:\\Users\\u\\.config\\chezmoi\\chezmoi.toml"}}
+        self.init_age(key, env=windows, path_prepend=bin_dir)
+        cmd = (self.dir / "ps-args").read_text().splitlines()[-1]
+        self.assertIn("New-Item -ItemType Directory -Force -Path 'C:\\Users\\u\\.config\\chezmoi'", cmd)
+        # 權限只給目前使用者(Windows 沒有 600):先關掉繼承、只留本人,才寫入 key
+        acl = cmd.index("icacls")
+        self.assertIn("/inheritance:r", cmd[acl:])
+        self.assertIn("/grant:r", cmd[acl:])
+        self.assertLess(acl, cmd.index(key))
 
     def test_age_key_file_added_later_sets_identity_without_asking(self):
         key, public = self.new_age_key()

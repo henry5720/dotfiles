@@ -191,15 +191,19 @@
 {{-   $answerKeys = append $answerKeys $key -}}
 {{- end -}}
 {{- /* age key(#455):解密 repo 裡加密的 ssh Host 段(home/.ssh-hosts.age,見 private_dot_ssh/private_config.tmpl)。
-       key 檔放 chezmoi 設定目錄的 key.txt(600);有這個檔才設 age identity,沒有就不設,ssh config 只出通用設定。
+       key 檔放 chezmoi 設定目錄的 key.txt,只有本人讀得到(Linux、macOS、Termux 權限 600;Windows 關掉繼承的 ACL、只給目前使用者完全控制);
+       有這個檔才設 age identity,沒有就不設,ssh config 只出通用設定。
        沒有 key 檔、也沒問過(ageKeyAsked)才問;留空 = 不信任的機器,記成問過,之後 init 不再問。
        貼錯(不是 AGE-SECRET-KEY- 開頭)只警告、不記成問過:不用 fail,因為 `execute-template --init` 沒給的提示
        會回傳提示文字本身,AGENTS.md 那行驗證會被擋下來。
        之後要加:把 key 存成那個 key.txt 再跑 `chezmoi init`。key 不進 [data],只存在 key 檔一份。
        用 chezmoi 內建的 age(useBuiltinAge 維持預設),機器上不用裝 age。
        recipient(公鑰)從 key 算出來寫進 [age],`chezmoi encrypt`、`chezmoi edit` 才能加密。
-       寫檔:Go template 沒有寫檔的函式,只能經 output 叫 shell;key 先驗過只有 [0-9A-Z-],嵌進 PowerShell 字串不用跳脫。 */ -}}
-{{- $ageKeyFile := joinPath (dir .chezmoi.configFile) "key.txt" -}}
+       寫檔:Go template 沒有寫檔的函式,只能經 output 叫 shell;key 先驗過只有 [0-9A-Z-],嵌進 PowerShell 字串不用跳脫。
+       Windows 先建空檔、設好 ACL 才寫入 key,設 ACL 失敗就不寫。
+       設定目錄不用 dir 取:sprig 的 dir 只認 /,遇到 C:\…\chezmoi.toml 會回 "."。 */ -}}
+{{- $ageKeyDir := regexReplaceAll `[\\/][^\\/]*$` .chezmoi.configFile "" -}}
+{{- $ageKeyFile := joinPath $ageKeyDir "key.txt" -}}
 {{- $ageKeyRetry := false -}}
 {{- if and (not (stat $ageKeyFile)) (not (hasKey . "ageKeyAsked")) -}}
 {{-   $ageKey := promptString "age key（AGE-SECRET-KEY-…，可留空）" | trim -}}
@@ -210,9 +214,9 @@
 {{-   end -}}
 {{-   if $ageKey -}}
 {{-     if $windows -}}
-{{-       $dirQ := dir $ageKeyFile | replace "'" "''" -}}
+{{-       $dirQ := $ageKeyDir | replace "'" "''" -}}
 {{-       $fileQ := $ageKeyFile | replace "'" "''" -}}
-{{-       $_ := output "powershell" "-NoProfile" "-Command" (printf "New-Item -ItemType Directory -Force -Path '%s' | Out-Null; [IO.File]::WriteAllText('%s', '%s' + [char]10)" $dirQ $fileQ $ageKey) -}}
+{{-       $_ := output "powershell" "-NoProfile" "-Command" (printf "$ErrorActionPreference = 'Stop'; New-Item -ItemType Directory -Force -Path '%[1]s' | Out-Null; [IO.File]::WriteAllText('%[2]s', ''); $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls '%[2]s' /inheritance:r /grant:r \"*${sid}:F\" | Out-Null; if ($LASTEXITCODE) { exit 1 }; [IO.File]::WriteAllText('%[2]s', '%[3]s' + [char]10)" $dirQ $fileQ $ageKey) -}}
 {{-     else -}}
 {{-       $_ := output "sh" "-c" `umask 077 && mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"` "sh" $ageKeyFile $ageKey -}}
 {{-     end -}}
