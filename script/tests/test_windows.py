@@ -281,9 +281,13 @@ class WindowsDeployTest(unittest.TestCase):
         # 短名只有同一個 tailnet 解析得到;公司 tailnet 的機器分享到個人 tailnet 後要完整名稱(#307)
         out = self.render("home/private_dot_ssh/private_config.tmpl", [])
         hostnames = dict(re.findall(r"^Host (\S+)\n    HostName (\S+)$", out, re.M))
-        for host in ("lianghua", "pos2-dev"):
-            with self.subTest(host=host):
-                self.assertEqual(hostnames[host], f"{host}.tail29dcee.ts.net")
+        tailnets = set()
+        for host, name in hostnames.items():
+            if name.endswith(".ts.net"):
+                with self.subTest(host=host):
+                    self.assertRegex(name, rf"^{re.escape(host)}\.tail[0-9a-f]+\.ts\.net$")
+                tailnets.add(name.split(".")[1])
+        self.assertGreater(len(tailnets), 1, "別的 tailnet 分享進來的主機不見了")
         self.assertEqual(hostnames["company-ec2"], "company-ec2.tail0fed08.ts.net")
 
     def ssh_g(self, out, host):
@@ -310,13 +314,18 @@ class WindowsDeployTest(unittest.TestCase):
         self.assertEqual(aliases, {"henry-desktop-wsl", "henry-laptop-wsl"})
 
     @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
-    def test_vms_jump_through_lianghua(self):
+    def test_hyperv_vms_jump_through_their_host(self):
+        # Hyper-V 的 VM 用 mshome.net 名稱,經同一台主機跳過去,那台主機也在這份 config 裡
         out = self.render("home/private_dot_ssh/private_config.tmpl", [])
+        jumps = set()
         for host in ("vm-1", "vm-2"):
             with self.subTest(host=host):
                 g = self.ssh_g(out, host)
-                self.assertEqual((g["hostname"], g["hostkeyalias"], g["user"], g["proxyjump"]),
-                                 (f"{host}.mshome.net", host, "user-1", "lianghua"))
+                self.assertEqual((g["hostname"], g["hostkeyalias"], g["user"]),
+                                 (f"{host}.mshome.net", host, "user-1"))
+                jumps.add(g["proxyjump"])
+        self.assertEqual(len(jumps), 1)
+        self.assertRegex(out, rf"(?m)^Host {re.escape(jumps.pop())}\n")
 
     # ===============================================================
     # Windows 的 .ps1 腳本:winget 裝 app、mise 裝 CLI、最後列出略過的
@@ -433,7 +442,7 @@ class WindowsDeployTest(unittest.TestCase):
 
     def test_windows_headless_chrome_is_googles_regular_installer(self):
         # #327:Windows 的 headless-chrome 就是 Chrome 本身(--headless)。用一般 installer 的 Google.Chrome.EXE:
-        # 從官網裝的 Chrome 在 winget list 對到它,不是企業版 MSI 的 Google.Chrome(lianghua 實查),已經有就跳過
+        # 從官網裝的 Chrome 在 winget list 對到它,不是企業版 MSI 的 Google.Chrome(客戶主機實查),已經有就跳過
         script = SCRIPTS / "run_onchange_before_install-packages-windows.ps1.tmpl"
         self.assertNotIn("Google.Chrome", self.render(script, []))
         out = self.render(script, ["headless-chrome"])

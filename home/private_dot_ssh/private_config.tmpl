@@ -15,7 +15,7 @@ Host github.com
 # HostName 寫 MagicDNS 完整名稱(<裝置名>.<tailnet>.ts.net):短名只有同一個 tailnet 解析得到(#307),
 # IP 重新註冊就換;remote-access 的 serve 模式也用它組 https 網址。
 # Host 另給短別名(desktop、laptop),兩個都能連;Tailscale 的機器名稱不改(#419)。新增主機也要加進第 6 節。
-# 公司 tailnet 的 desktop-ifmbqh5 是另一台,不是它
+# 公司 tailnet 上另有一台 desktop 開頭的機器,不是它
 Host desktop henry-desktop
     HostName henry-desktop.tail0fed08.ts.net
     User henry
@@ -45,7 +45,7 @@ Host company-ec2
 # ===============================================================
 # 3. Tailscale:別的 tailnet 分享進來的
 # ===============================================================
-# 公司 tailnet(tail29dcee):公司收回分享,這兩台就連不到。
+# 公司 tailnet:公司收回分享,這兩台就連不到。
 Host lianghua
     HostName lianghua.tail29dcee.ts.net
     User user
@@ -54,7 +54,7 @@ Host pos2-dev
     HostName pos2-dev.tail29dcee.ts.net
     User user
 
-# tail9e2c6a
+# 別人的 tailnet
 Host nettop
     HostName nettop.tail9e2c6a.ts.net
     User henry
@@ -62,8 +62,8 @@ Host nettop
 # ===============================================================
 # 4. 跳板後面的機器
 # ===============================================================
-# 量華的 Hyper-V 測試機,在 Default Switch 上。IP 重開機會變,所以用 <VM 裡的主機名>.mshome.net:
-# Default Switch 會把它寫進 lianghua 的 hosts.ics,ProxyJump 在 lianghua 那端解析。
+# 客戶主機上的 Hyper-V 測試機,在 Default Switch 上。IP 重開機會變,所以用 <VM 裡的主機名>.mshome.net:
+# Default Switch 會把它寫進那台主機(ProxyJump 那台)的 hosts.ics,ProxyJump 在那一端解析。
 # HostKeyAlias 讓 known_hosts 記 vm-1/vm-2,不跟著名字或 IP 走。vm-2 是從 vm-1 複製的,帳號同樣是 user-1。
 Host vm-1
     HostName vm-1.mshome.net
