@@ -105,11 +105,11 @@ check_git_remotes() {
 }
 
 # 瀏覽器與轉發(#261、#278):一兩行指令的包裝都拿掉了,指令寫在 docs/how-to/remote-access/。
-# ssh config 只有不帶轉發的 company-ec2,沒有 company-ec2-attach／-socks／-chrome 這些轉發別名;
+# ssh config 沒有轉發(Host 段在加密檔,e2e 沒有 age key,只看得到通用設定);
 # ~/.local/bin 沒有 remote-chrome、remote-chrome-headless。
 check_no_browser_wrappers() {
-  check "ssh config 沒有轉發別名,company-ec2 不帶任何轉發" \
-    "[ -f ~/.ssh/config ] && ! grep -Eqi '^[[:space:]]*Host .*company-ec2-(attach|socks|chrome)' ~/.ssh/config && ! ssh -G company-ec2 | grep -Ei '^(localforward|remoteforward|dynamicforward) '"
+  check "ssh config 沒有任何轉發" \
+    "[ -f ~/.ssh/config ] && ! grep -Eqi '^[[:space:]]*(LocalForward|RemoteForward|DynamicForward)' ~/.ssh/config"
   check "沒有 ~/.local/bin/remote-chrome、remote-chrome-headless" \
     "[ ! -e ~/.local/bin/remote-chrome ] && [ ! -L ~/.local/bin/remote-chrome ] && [ ! -e ~/.local/bin/remote-chrome-headless ] && [ ! -L ~/.local/bin/remote-chrome-headless ]"
 }
@@ -598,7 +598,7 @@ scenario_ubuntu() {
   check "tailscale 在沒有 systemd 時跳過啟用,而不是失敗" "grep -q 'PID 1 不是 systemd' ~/e2e-init.log"
   # ssh client 補裝與 userspace tailscale 的 ProxyCommand 只給沒有 root 的機器(#216)
   check "有 root:ssh config 沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
-    "grep -Eq '^Host company-ec2( |\$)' ~/.ssh/config && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/bin/ssh ] && [ ! -e ~/.local/opt/openssh ]"
+    "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/bin/ssh ] && [ ! -e ~/.local/opt/openssh ]"
   check "zshrc 沒被 installer 改動(nvm 等不能往 ~/.zshrc 追加)" "chezmoi verify ~/.zshrc"
   # Termux 用 .chezmoiignore 排除這支;Ubuntu 上要照常跑(scriptState 記下它的名字就是跑完了)。
   # 沒有 python3 時它渲染成空的(#421);這台的 python3 是 codex 的依賴套件裝的,所以要有跑
@@ -1239,7 +1239,7 @@ scenario_termux() {
     "[ -x ~/.local/bin/tools ] && sh_path=\$(head -n1 ~/.local/bin/tools | sed 's/^#!//') && [ -x \"\$sh_path\" ]"
   # openssh 是 Termux 的基底套件;ssh client 補裝、userspace tailscale 的 ProxyCommand 只看 Linux(#216)
   check "ssh config 已部署、沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
-    "grep -Eq '^Host company-ec2( |\$)' ~/.ssh/config && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/opt/openssh ]"
+    "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/opt/openssh ]"
   # playwright-extension-attach、remote-access 要勾 agent-config 才部署,Termux 沒有
   check_no_browser_wrappers
   check_playwright_extension_attach no
@@ -1482,7 +1482,7 @@ noroot_slim_checks() {
   check_ssh_client
   # 精簡只放 shell 體驗(#273):沒有 tailscale,也就沒有 userspace 的 ProxyCommand
   check "精簡沒裝 tailscale、略過彙整沒有它、ssh config 沒有 ProxyCommand" \
-    "[ ! -e ~/.local/bin/tailscale ] && ! sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log | grep -qF -- '- tailscale:' && ! ssh -G company-ec2 | grep -qi '^proxycommand'"
+    "[ ! -e ~/.local/bin/tailscale ] && ! sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log | grep -qF -- '- tailscale:' && ! grep -qi ProxyCommand ~/.ssh/config"
 
   bold "▶ 精簡:第二次 apply"
   step "放時間標記(之後看 zsh-bin 有沒有重裝)" "touch ~/.e2e-marker2"
@@ -1516,15 +1516,16 @@ noroot_tailscale_checks() {
     "s=\$(sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log) && grep -q 'tailscaled.sock up' <<<\"\$s\" && grep -q 'enable-linger' <<<\"\$s\" && grep -q 'nc %h %p' <<<\"\$s\" && ! grep -qE 'pkgs.tailscale.com|--tun=userspace-networking' <<<\"\$s\""
   check "userspace tailscale 裝到 ~/.local/bin、tailscale version 能跑、建好 ~/.local/state/tailscale" \
     "[ -x ~/.local/bin/tailscale ] && [ -x ~/.local/bin/tailscaled ] && ~/.local/bin/tailscale version && [ -d ~/.local/state/tailscale ]"
-  # 勾了 tailscale、沒有 root、系統 tailscaled 沒在跑 = userspace:走 tailnet 的 Host 都帶 ProxyCommand(#301)
-  check "ssh config:tailnet 主機都經 userspace tailscale 的 ProxyCommand" \
-    "hs=\$(awk '/^Host /{h=\$2} /HostName .*[.]ts[.]net\$/{print h}' ~/.ssh/config) && [ -n \"\$hs\" ] && for h in \$hs; do ssh -G \$h | grep -qE \"^proxycommand \$HOME/.local/bin/tailscale --socket=\$HOME/.local/state/tailscale/tailscaled.sock nc \" || { echo \"\$h 沒有 ProxyCommand\"; exit 1; }; done"
-  check "ssh config:其他 Host 沒有 ProxyCommand(company-ec2-public、github.com)" \
-    "! ssh -G company-ec2-public | grep -qi '^proxycommand' && ! ssh -G github.com | grep -qi '^proxycommand'"
+  # 勾了 tailscale、沒有 root、系統 tailscaled 沒在跑 = userspace:HostName 是 .ts.net 的都帶 ProxyCommand(#301)。
+  # Host 段在加密檔(#457),e2e 沒有 age key,直接拿 .ts.net 的名稱看
+  check "ssh config:tailnet 主機經 userspace tailscale 的 ProxyCommand" \
+    "ssh -G e2e.tailfixture.ts.net | grep -qE \"^proxycommand \$HOME/.local/bin/tailscale --socket=\$HOME/.local/state/tailscale/tailscaled.sock nc \""
+  check "ssh config:其他主機沒有 ProxyCommand(公網 IP、github.com)" \
+    "! ssh -G 192.0.2.10 | grep -qi '^proxycommand' && ! ssh -G github.com | grep -qi '^proxycommand'"
   # WSL 的 Host 是跳板上的 127.0.0.1:只有 ProxyJump 那台 Windows 經 tailscaled,它自己不套 ProxyCommand(#397)。
-  # 不用 localhost:mirrored 不支援 ::1(#396)
-  check "ssh config:WSL Host 是 127.0.0.1、沒有 ProxyCommand、經 ProxyJump 跳到那台 Windows" \
-    "for h in henry-desktop henry-laptop; do g=\$(ssh -G \$h-wsl) && ! grep -qi '^proxycommand' <<<\"\$g\" && grep -qx \"proxyjump \$h\" <<<\"\$g\" && grep -qx 'hostname 127.0.0.1' <<<\"\$g\" || { echo \"\$h-wsl 不對\"; exit 1; }; done"
+  # 不用 localhost:mirrored 不支援 ::1(#396)。ProxyJump 寫在加密檔,這裡只看通用的 Host *-wsl
+  check "ssh config:WSL Host 是 127.0.0.1、沒有 ProxyCommand" \
+    "g=\$(ssh -G e2e-wsl) && ! grep -qi '^proxycommand' <<<\"\$g\" && grep -qx 'hostname 127.0.0.1' <<<\"\$g\""
   step "放時間標記(之後看 tailscale 有沒有重新下載)" "touch ~/.e2e-marker-ts"
   check "再 apply 一次 exit 0" "chezmoi apply --no-tty"
   check "再 apply 沒有重新下載 tailscale" \
