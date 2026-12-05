@@ -173,9 +173,10 @@ gh ssh-key add $HOME\.ssh\henry5720.pub --title "<這台的名字>"
 - `gh` 是選裝工具，還沒裝或沒登入就裝完、`gh auth login` 之後再做這步。
 - `gh ssh-key add` 回 `HTTP 404` 或說缺 `admin:public_key`：登入時沒拿這個 scope，跑 `gh auth refresh -h github.com -s admin:public_key` 補上再重跑。
 - `ssh -T git@github.com` 回 `successfully authenticated` 就對了。
-- 其他已配置主機不用手動加：Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 會從 GitHub 自動加，見[GitHub 上的公鑰自動加進來](how-to/remote-access/sshd.md#github-上的公鑰自動加進來)。
+- 要讓這台 ssh 進別台：把 `~/.ssh/henry5720.pub` 那一行加進 repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml)，commit、push。
+  Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 就認得它，見[authorized_keys 由公鑰清單決定](how-to/remote-access/sshd.md#authorized_keys-由公鑰清單決定)。
   其他照[公鑰放哪、權限](how-to/remote-access/sshd.md#公鑰放哪權限)手動放；Windows 的管理員帳號不在 `~/.ssh`。
-- GitHub 帳號只放本人裝置的 key。公司或客戶發的 key 不加到 GitHub，放到要用它的那台，由 ssh config 指定給要用它的主機。
+- 公鑰清單只放本人裝置的 key；GitHub 帳號的 key 只管 push，不決定誰能登入。公司或客戶發的 key 不加到 GitHub、不進清單，放到要用它的那台，由 ssh config 指定給要用它的主機。
 
 push 自動走 SSH：chezmoi 部署的 `~/.gitconfig` 有 `url."git@github.com:".pushInsteadOf`，
 HTTPS clone 下來的 repo push 時改寫成 `git@github.com:`，remote 不用改。以前用 SSH clone 的機器
@@ -387,7 +388,7 @@ SSH private key 永遠不進 repo。Claude OAuth 永遠不搬移、不進 repo�
 ## 設定驗證
 
 ```bash
-chezmoi verify --exclude scripts   # 不看腳本：authorized_keys 那支每次 apply 都跑，永遠算沒對齊
+chezmoi verify --exclude scripts   # 不看腳本：zz-root-skipped-summary 那支每次 apply 都跑，永遠算沒對齊
 opencode
 npx --yes oh-my-opencode-slim@latest doctor
 ```

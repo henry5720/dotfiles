@@ -13,7 +13,8 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 決定：
 
 - key 照**信任範圍**（GLOSSARY）分：本人、公司、客戶、程式各用各的 key。一把 key 出事會波及另一群身分或機器，就分成另一把。
-- 個人 key 每台產自己的，用 `gh ssh-key add` 加到 GitHub，其他台由 authorized_keys 自動同步認得它；私鑰檔不複製。
+- 個人 key 每台產自己的，用 `gh ssh-key add` 加到 GitHub（為了 push），公鑰加進 repo 的公鑰清單，其他台下次 apply 就認得它；私鑰檔不複製。
+- 每台的 authorized_keys = repo 的公鑰清單 + 那台不進 git 的 `~/.ssh/authorized_keys.local`，其他行被拿掉（#459）。
 - 每個 Host 群組明寫一把 key 加 `IdentitiesOnly yes`，`Host *` 不列 key。
 - ssh config 的 Host 段全部用 chezmoi 的 age 加密放進 repo。`chezmoi init` 時貼 age key 才解密；留空就只部署通用設定，apply 照樣成功。
 - 清掉現行內容裡的客戶資料，git 歷史不改寫。
@@ -32,12 +33,15 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 | Host 段全部用 age 加密進 repo | **選** | 改動照樣進 git 歷史；不信任的機器和 fork 的人留空 age key 就只拿到通用設定 |
 | 用密碼保護的 age key | 不選 | chezmoi 內建的 age 能用密碼加解密，但 key 加了密碼，每次 apply 都要打一次密碼，或另寫一支 `run_onchange_before` 腳本先把 key 解開；init 時貼一次 key 比較簡單 |
 | chezmoi 內建的 age 加上 init 時貼 key | **選** | 每個 chezmoi 能跑的平台都能解，不用另外裝 `age` |
+| authorized_keys 從 GitHub 帳號的公鑰同步（只加不刪） | 不選 | GitHub 帳號的公鑰同時決定「誰能 push」和「誰能登入」：為了 push 放上去的公司 key、agent key 就順便能登入每台；只加不刪，收回要逐台做 |
+| authorized_keys 由 repo 的公鑰清單加每台的 local 檔決定 | **選** | 能登入的 key 跟能 push 的 key 分開管；收回一把 key 是刪清單一行的 commit，各台下次 apply 就拿掉 |
 | 改寫 git 歷史，清掉舊 commit 裡的客戶資料 | 不選 | 已經有人 clone 或 fork 走了，force push 擋不住；只清現行內容 |
 
 ## 代價
 
 - **age key 要保管好。** 遺失就讀不到加密的 Host 段，所以存在密碼管理器；外洩的話，加密檔的所有歷史版本都能解開。
-- **撤回 key 要逐台做。** authorized_keys 的自動同步只加不刪，從 GitHub 拿掉 key 之後，還要到每台刪掉那一行。
-- **每台新機器多兩步。** 產自己的個人 key、用 `gh ssh-key add` 加到 GitHub；`gh` 沒有 `admin:public_key` scope 時要先補。
+- **新 key 要等那台 apply 才能登入。** 清單加了一行，各台下次 apply 才寫進 authorized_keys；沒 apply 的那台還不認得它，收回時也一樣。
+- **清單以外的 key 寫在 local 檔。** 直接加進 authorized_keys 的行（例如 `ssh-copy-id`），下次 apply 會被拿掉。
+- **每台新機器多三步。** 產自己的個人 key、用 `gh ssh-key add` 加到 GitHub（`gh` 沒有 `admin:public_key` scope 時要先補）、把公鑰加進 repo 的清單。
 - **舊 commit 裡的客戶資料還在。** 只有現行內容乾淨。
 - **貼上的 key 寫檔時會短暫出現在指令參數裡。** chezmoi 樣板的 `output` 不能接 stdin，key 只能當參數交給寫檔的 shell 或 PowerShell：寫檔那一瞬間，同一台的其他使用者能從 `/proc/<pid>/cmdline` 看到；Windows 開了 PowerShell script block logging 的話，會記進事件記錄。

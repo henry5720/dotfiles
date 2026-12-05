@@ -1,0 +1,8 @@
+# 能登入每台已配置主機的公鑰清單(#459,ssh config 開頭規則 2、7)。只放本人裝置的個人 key,一台一行,
+# 註解寫裝置名。部署成 ~/.ssh/authorized_keys = 這份清單 + 那台的 ~/.ssh/authorized_keys.local(不進 git),
+# 其他行下次 apply 會被拿掉。新裝置把公鑰加一行;收回就刪那一行。公司 key、程式用的 key 不放這裡。
+# fork 的人:這是原作者的裝置,換成自己的。
+authorizedKeys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPAlbB/ISoqOYu6WlEhlwWJrNaP0DKK0ojGC4p1zt8kq company-ec2
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN/mFJYQP3wQuxtQEMDfrBA639KfCURppFjMat5NjrVj desktop
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINOyTGsIqmJzWo4WjL9kyF9EhhdjP50zxHQ1Te/SF4XI laptop

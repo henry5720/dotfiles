@@ -20,7 +20,7 @@
 # 再照抄 README 那行:source 已經在,chezmoi init 就不 clone,直接用它渲染、apply。
 # (不把路徑直接給 init:clone 本機路徑要外部 git,連 go-git 也是,但全新機器還沒有 git。
 #  真的從 GitHub clone 那段由「chezmoi init henry5720 猜出 HTTPS」那項檢查驗。)
-# 機器上不放 SSH key(新機器本來就可以沒有);authorized_keys 那段才放一把假 key,當作手動加的。
+# 機器上不放 SSH key(新機器本來就可以沒有);authorized_keys 那段才放一把假 key,當作 authorized_keys.local 裡的。
 # 秘密類 prompt 用 --promptString 給假值。
 #
 # 要加檢查項目:改下面「目標:<目標>」那一段的 scenario_<目標>,其他地方不用動。
@@ -114,22 +114,16 @@ check_no_browser_wrappers() {
     "[ ! -e ~/.local/bin/remote-chrome ] && [ ! -L ~/.local/bin/remote-chrome ] && [ ! -e ~/.local/bin/remote-chrome-headless ] && [ ! -L ~/.local/bin/remote-chrome-headless ]"
 }
 
-# authorized_keys 從 github.com/<githubUser>.keys 抓(#402)。帳號讀 .chezmoidata/github.yaml,fork 改了這裡跟著換。
-# 容器能連外,但 GitHub 掛了也要過:
-# 硬性檢查只看「抓得到就加、抓不到就警告」都成立的事;「GitHub 上的 key 都在」只在容器這時抓得到才比。
-# 抓不到的情況另外用假 curl(exit 6)跑一次。$FIX/key.pub 當作手動複製過去的 key。
-check_authorized_keys() {  # check_authorized_keys <跑一次腳本的容器內指令>
-  local user; user=$(awk '/^githubUser:/{print $2}' "$REPO/home/.chezmoidata/github.yaml")
-  local blob="\$(awk '{print \$2}' $FIX/key.pub)"
-  step "手動加一把 key 進 authorized_keys(模擬手動複製過去的)" "mkdir -p ~/.ssh && cat $FIX/key.pub >> ~/.ssh/authorized_keys"
-  check "跑兩次都 exit 0,印出加了 github.com/$user 的 key,或抓不到的警告" \
-    "for i in 1 2; do out=\$($1 2>&1) || exit 1; echo \"\$out\"; grep -qE '已加入 github.com/$user 的公鑰|警告:抓不到' <<<\"\$out\" || exit 1; done"
-  check "手動加的 key 還在、只有一行;沒有重複的行;權限 600" \
-    "[ \"\$(grep -cF \"$blob\" ~/.ssh/authorized_keys)\" = 1 ] && [ -z \"\$(grep -v '^\$' ~/.ssh/authorized_keys | sort | uniq -d)\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
-  check "這時抓得到 GitHub 的話,上面每把 key 都在 authorized_keys" \
-    "keys=\$(curl -fsSL --max-time 30 https://github.com/$user.keys) || { echo '抓不到 GitHub,略過比對'; exit 0; }; printf '%s\n' \"\$keys\" | awk '{print \$2}' | while read -r b; do grep -qF \"\$b\" ~/.ssh/authorized_keys || exit 1; done"
-  check "抓不到 GitHub(假 curl exit 6):exit 0、印警告、authorized_keys 不動" \
-    "mkdir -p ~/nocurl && printf '#!%s\nexit 6\n' \"\$(command -v sh)\" > ~/nocurl/curl && chmod +x ~/nocurl/curl && before=\$(cat ~/.ssh/authorized_keys) && out=\$(PATH=~/nocurl:\$PATH; $1 2>&1); r=\$?; rm -rf ~/nocurl; echo \"\$out\"; [ \$r = 0 ] && grep -q '警告:抓不到' <<<\"\$out\" && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$before\" ]"
+# authorized_keys = repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)+ ~/.ssh/authorized_keys.local(#459)。
+# $FIX/key.pub 當作只給這台的 key 放進 local 檔;authorized_keys 先塞一行清單以外的,apply 後要被拿掉。
+# 塞過之後檔案跟 chezmoi 上次寫的不一樣,不加 --force 的話 --no-tty 會停在「要不要覆蓋」。
+AUTH_LIST="~/.local/share/chezmoi/home/.chezmoidata/authorized-keys.yaml"
+check_authorized_keys() {  # check_authorized_keys <apply 指令,要帶 --force>
+  step "local 檔放一把 key、authorized_keys 塞一行清單以外的" \
+    "mkdir -p ~/.ssh && cat $FIX/key.pub > ~/.ssh/authorized_keys.local && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStale stale-key' >> ~/.ssh/authorized_keys"
+  check "apply exit 0" "$1"
+  check "authorized_keys 剛好是清單加 local 檔、清單以外的行拿掉;權限 600" \
+    "expected=\$( { sed -n 's/^  - //p' $AUTH_LIST; cat $FIX/key.pub; } ) && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$expected\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
 }
 
 # 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-access skill,
@@ -576,10 +570,9 @@ scenario_ubuntu() {
   check_no_tool wakatime
   check_no_tool opencode
   check_no_tool pi
-  check "沒勾 openssh-server:authorized_keys 腳本渲染成空的、沒跑" \
-    "! chezmoi status | grep -q authorized-keys-from-github && ! grep -q 'github.com/henry5720 的公鑰' ~/e2e-init.log"
-  # 不為了這項裝 sshd:渲染時給 tools 勾 openssh-server,直接跑渲染出來的腳本(authorized_keys 跟 sshd 裝了沒無關)
-  check_authorized_keys "chezmoi execute-template --override-data '{\"tools\":[\"openssh-server\"]}' < ~/.local/share/chezmoi/home/.chezmoiscripts/run_after_authorized-keys-from-github.sh.tmpl | sh"
+  check "沒勾 openssh-server:chezmoi 不管 authorized_keys" "! chezmoi managed | grep -qx .ssh/authorized_keys"
+  # 不為了這項裝 sshd:apply 時給 tools 勾 openssh-server,只 apply 這個檔(authorized_keys 跟 sshd 裝了沒無關)
+  check_authorized_keys "chezmoi apply --no-tty --force --override-data '{\"tools\":[\"openssh-server\"]}' ~/.ssh/authorized_keys"
   check_snapserver
   check_snapclient
   # agent 有裝、wakatime 沒勾:不裝 plugin
@@ -1269,21 +1262,20 @@ scenario_termux() {
   # Termux 的 chsh 寫的是 ~/.termux/shell 這個 symlink,不是 passwd。
   check_zsh_env "readlink -f ~/.termux/shell"
 
-  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),也不用手動放 key:每次 apply 都從 GitHub 抓(#402)
-  bold "▶ authorized_keys 從 GitHub 抓"
-  check "init --apply 時就跑了:印出加了誰的 key,或抓不到的警告" \
-    "grep -qE '已加入 github.com/henry5720 的公鑰|警告:抓不到' ~/e2e-init.log"
-  check "authorized_keys 腳本每次 apply 都跑(chezmoi status 一直是 R)" "chezmoi status | grep -qE '^.?R.*authorized-keys-from-github'"
-  check_authorized_keys "chezmoi apply --no-tty"
+  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),也不用手動放 key:apply 寫成公鑰清單(#459)
+  bold "▶ authorized_keys = 公鑰清單 + local 檔"
+  check "init --apply 時就寫了:authorized_keys 有清單的第一把" \
+    "grep -qF \"\$(sed -n 's/^  - //p' $AUTH_LIST | head -n 1)\" ~/.ssh/authorized_keys"
+  check_authorized_keys "chezmoi apply --no-tty --force"
 
   bold "▶ 第二次 apply"
-  check "除了每次都跑的 authorized_keys,沒有腳本待跑" \
-    "[ \"\$(chezmoi status | grep -E '^.?R' | grep -v zz-root-skipped-summary)\" = \"\$(chezmoi status | grep -E '^.?R.*authorized-keys-from-github')\" ]"
+  check "除了每次都跑的 zz-root-skipped-summary,沒有腳本待跑" \
+    "[ -z \"\$(chezmoi status | grep -E '^.?R' | grep -v zz-root-skipped-summary)\" ]"
   check "換 shell 腳本已記為跑過、第二次不會再跑" \
     "chezmoi state dump --format json | jq -e '[.scriptState[].name] | index(\".chezmoiscripts/set-default-shell.sh\")' && ! chezmoi status | grep -q set-default-shell"
   check "第二次 apply exit 0、pkg 沒被呼叫" \
     "before=\$(grep -c '^Commandline:' $APT_LOG); chezmoi apply --no-tty && [ \"\$(grep -c '^Commandline:' $APT_LOG)\" = \"\$before\" ]"
-  # 每次都跑的 authorized_keys 腳本永遠算沒對齊,verify 只看檔案(同 macos.yml);待跑的腳本上面 status 那項看過
+  # 每次都跑的 run_after_ 腳本永遠算沒對齊,verify 只看檔案(同 macos.yml);待跑的腳本上面 status 那項看過
   check "chezmoi verify 通過(不看腳本)" "chezmoi verify --exclude scripts"
 
   # 跟 Linux 一樣用 tools 加減工具(#274)。勾 pkg 裝得起來的(gh、node、uv、wakatime、codex、cloudflared、snapclient),
