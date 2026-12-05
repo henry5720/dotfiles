@@ -270,76 +270,11 @@ class WindowsDeployTest(unittest.TestCase):
                             data={"tools": tools})
 
     # ===============================================================
-    # ssh config:跟 Linux 同一份
+    # ssh config:跟 Linux 同一份。Host 段都在加密檔(#457),樣板只有通用設定
     # ===============================================================
-    def test_windows_ssh_config_has_no_userspace_proxycommand(self):
-        # userspace tailscale 只有沒 root 的 Linux 才有;Windows 走系統的 Tailscale,勾了 tailscale 也不加
-        for tools in ([], ["tailscale"]):
-            with self.subTest(tools=tools):
-                out = self.render("home/private_dot_ssh/private_config.tmpl", tools)
-                self.assertIn("Host company-ec2\n", out)
-                self.assertNotIn("ProxyCommand", out)
-
-    def test_cross_tailnet_hosts_use_full_magicdns_name(self):
-        # 短名只有同一個 tailnet 解析得到;公司 tailnet 的機器分享到個人 tailnet 後要完整名稱(#307)
-        out = self.render("home/private_dot_ssh/private_config.tmpl", [])
-        hostnames = dict(re.findall(r"^Host (\S+)\n    HostName (\S+)$", out, re.M))
-        tailnets = set()
-        for host, name in hostnames.items():
-            if name.endswith(".ts.net"):
-                with self.subTest(host=host):
-                    self.assertRegex(name, rf"^{re.escape(host)}\.tail[0-9a-f]+\.ts\.net$")
-                tailnets.add(name.split(".")[1])
-        self.assertGreater(len(tailnets), 1, "別的 tailnet 分享進來的主機不見了")
-        self.assertEqual(hostnames["company-ec2"], "company-ec2.tail0fed08.ts.net")
-
-    def ssh_g(self, out, host):
-        """ssh 實際會用的設定(ssh -G),Include 那行拿掉,不讀這台的 config.local。"""
-        with tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
-            f.write(re.sub(r"^Include .*$", "", out, flags=re.M))
-            f.flush()
-            lines = subprocess.run(["ssh", "-G", "-F", f.name, host], capture_output=True, text=True,
-                                   check=True).stdout.splitlines()
-        return dict(l.split(" ", 1) for l in lines)
-
-    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
-    def test_wsl_hosts_jump_through_their_windows(self):
-        # WSL 的 sshd 聽 127.0.0.1:2222,經那台 Windows 跳過去;兩台的 host key 分開記(#396)。
-        # 不寫 localhost:mirrored 不支援 ::1,Windows 的 localhost 先解析成 ::1 會連不上
-        out = self.render("home/private_dot_ssh/private_config.tmpl", [])
-        aliases = set()
-        for host, windows in (("henry-desktop-wsl", "henry-desktop"), ("henry-laptop-wsl", "henry-laptop")):
-            with self.subTest(host=host):
-                g = self.ssh_g(out, host)
-                self.assertEqual((g["hostname"], g["port"], g["proxyjump"], g["user"]),
-                                 ("127.0.0.1", "2222", windows, "henry"))
-                aliases.add(g["hostkeyalias"])
-        self.assertEqual(aliases, {"henry-desktop-wsl", "henry-laptop-wsl"})
-
-    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
-    def test_hyperv_vms_jump_through_their_host(self):
-        # Hyper-V 的 VM 用 mshome.net 名稱,經同一台主機跳過去,那台主機也在這份 config 裡
-        out = self.render("home/private_dot_ssh/private_config.tmpl", [])
-        jumps = set()
-        for host in ("vm-1", "vm-2"):
-            with self.subTest(host=host):
-                g = self.ssh_g(out, host)
-                self.assertEqual((g["hostname"], g["hostkeyalias"], g["user"]),
-                                 (f"{host}.mshome.net", host, "user-1"))
-                jumps.add(g["proxyjump"])
-        self.assertEqual(len(jumps), 1)
-        self.assertRegex(out, rf"(?m)^Host {re.escape(jumps.pop())}\n")
-
-    # ===============================================================
-    # ssh config:加密的 Host 段(#455)
-    # ===============================================================
-    FAKE_HOSTS = ("Host fake-personal\n    HostName fake-personal.example.test\n"
-                  "    IdentityFile ~/.ssh/personal-fixture\n    IdentitiesOnly yes\n\n"
-                  "Host fake-company\n    HostName 192.0.2.10\n"
-                  "    IdentityFile ~/.ssh/company-fixture\n    IdentitiesOnly yes\n")
-
     def ssh_g_all(self, out, host):
-        """同 ssh_g,但每個選項保留全部的值(identityfile 會有好幾行)。"""
+        """ssh 實際會用的設定(ssh -G),每個選項保留全部的值(identityfile 會有好幾行)。
+        Include 那行拿掉,不讀這台的 config.local。"""
         with tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
             f.write(re.sub(r"^Include .*$", "", out, flags=re.M))
             f.flush()
@@ -351,15 +286,43 @@ class WindowsDeployTest(unittest.TestCase):
             g.setdefault(k, []).append(v)
         return g
 
+    def test_windows_ssh_config_has_no_userspace_proxycommand(self):
+        # userspace tailscale 只有沒 root 的 Linux 才有;Windows 走系統的 Tailscale,勾了 tailscale 也不加
+        for tools in ([], ["tailscale"]):
+            with self.subTest(tools=tools):
+                self.assertNotIn("ProxyCommand", self.render("home/private_dot_ssh/private_config.tmpl", tools))
+
+    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
+    def test_ssh_config_template_has_no_named_hosts_or_keys_for_everyone(self):
+        # public repo 看不到任何主機(#457):樣板的 Host 只有萬用字元;沒有列給所有主機的 key(規則 3)
+        out = self.render("home/private_dot_ssh/private_config.tmpl", [])
+        patterns = [p for line in re.findall(r"(?m)^Host (.+)$", out) for p in line.split()]
+        self.assertEqual([p for p in patterns if "*" not in p], [])
+        self.assertNotIn("Host *\n", out)
+        g = self.ssh_g_all(out, "any-host.example.test")
+        self.assertEqual([k for k in g["identityfile"] if "henry5720" in k or "company" in k], [])
+
+    # ===============================================================
+    # ssh config:加密的 Host 段(#455、#457)
+    # ===============================================================
+    FAKE_HOSTS = ("Host github.com\n    User git\n"
+                  "    IdentityFile ~/.ssh/personal-fixture\n    IdentitiesOnly yes\n\n"
+                  "Host fake-personal\n    HostName fake-personal.tailfixture.ts.net\n"
+                  "    IdentityFile ~/.ssh/personal-fixture\n    IdentitiesOnly yes\n\n"
+                  "Host fake-personal-wsl\n    ProxyJump fake-personal\n    HostKeyAlias fake-personal-wsl\n\n"
+                  "Host fake-company\n    HostName 192.0.2.10\n"
+                  "    IdentityFile ~/.ssh/company-fixture\n    IdentitiesOnly yes\n")
+
     def age_source(self, with_key, with_hosts):
-        """repo 的 home/ 複製一份;with_key 產臨時 age key 寫進 config,with_hosts 加密假的 Host 段放進去。
-        只用 chezmoi 內建的 age:PATH 只放 chezmoi,沒有外部 age 指令。"""
+        """repo 的 home/ 複製一份;with_key 產臨時 age key 寫進 config,with_hosts 加密假的 Host 段換掉 repo 那份
+        (沒有 with_hosts 就刪掉 repo 那份)。只用 chezmoi 內建的 age:PATH 只放 chezmoi 與 sh,沒有外部 age 指令。"""
         tmp = Path(self.tmp.name)
         self.source = tmp / "src"
         shutil.copytree(ROOT / "home", self.source, symlinks=True)
         bin_dir = tmp / "bin"
         bin_dir.mkdir()
-        (bin_dir / "chezmoi").symlink_to(shutil.which("chezmoi"))
+        for cmd in ("chezmoi", "sh"):
+            (bin_dir / cmd).symlink_to(shutil.which(cmd))
         env = {**os.environ, "PATH": str(bin_dir)}
         key_file = tmp / "key.txt"
         subprocess.run(["chezmoi", "age-keygen", "-o", str(key_file)], env=env, capture_output=True, check=True)
@@ -367,35 +330,67 @@ class WindowsDeployTest(unittest.TestCase):
                                 text=True, check=True).stdout.strip()
         cfg = f'encryption = "age"\n[age]\n    identity = "{key_file}"\n    recipient = "{public}"\n'
         self.cfg.write_text(cfg, encoding="utf-8")
+        hosts_file = self.source / ".ssh-hosts.age"
         if with_hosts:
             enc = subprocess.run(["chezmoi", "--config", str(self.cfg), "encrypt"], input=self.FAKE_HOSTS, env=env,
                                  capture_output=True, text=True, check=True).stdout
-            (self.source / ".ssh-hosts.age").write_text(enc, encoding="utf-8")
+            hosts_file.write_text(enc, encoding="utf-8")
+        else:
+            hosts_file.unlink(missing_ok=True)
         if not with_key:
             self.cfg.write_text("", encoding="utf-8")
         return env
 
-    def render_ssh(self, env):
-        return self.chezmoi("windows", "execute-template",
+    def render_ssh(self, env, os_name="windows", data=None):
+        return self.chezmoi(os_name, "execute-template",
                             (self.source / "private_dot_ssh/private_config.tmpl").read_text(encoding="utf-8"),
-                            data={"tools": []}, env=env)
+                            data=data or {"tools": []}, env=env)
 
     @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
     def test_encrypted_hosts_decrypted_with_age_key(self):
         env = self.age_source(with_key=True, with_hosts=True)
         out = self.render_ssh(env)
-        for host, name, key in (("fake-personal", "fake-personal.example.test", "personal-fixture"),
-                                ("fake-company", "192.0.2.10", "company-fixture")):
+        for host, name, key in (("fake-personal", "fake-personal.tailfixture.ts.net", "personal-fixture"),
+                                ("fake-company", "192.0.2.10", "company-fixture"),
+                                ("github.com", "github.com", "personal-fixture")):
             with self.subTest(host=host):
                 g = self.ssh_g_all(out, host)
                 self.assertEqual(g["hostname"], [name])
                 self.assertEqual(g["identitiesonly"], ["yes"])
-                # 有它那一組的 key。Host * 的兩把 #457 拿掉後應該只剩這一把,到時改成 assertEqual
-                self.assertIn(f"~/.ssh/{key}", g["identityfile"])
+                # 只有它那一組的 key:樣板沒有列給所有主機的 key
+                self.assertEqual(g["identityfile"], [f"~/.ssh/{key}"])
         # 加密檔是 . 開頭,不會被當成 target 部署
         for os_name in ("windows", "linux"):
             with self.subTest(os=os_name):
                 self.assertNotIn(".ssh-hosts.age", self.chezmoi(os_name, "managed", data={"tools": []}))
+
+    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
+    def test_wsl_hosts_jump_through_their_windows(self):
+        # WSL 的 sshd 聽 127.0.0.1:2222,經那台 Windows 跳過去;每台的 host key 分開記(#396)。
+        # 不寫 localhost:mirrored 不支援 ::1,Windows 的 localhost 先解析成 ::1 會連不上。
+        # 加密檔只寫 ProxyJump、HostKeyAlias,其他(含個人 key)來自樣板的 Host *-wsl
+        out = self.render_ssh(self.age_source(with_key=True, with_hosts=True))
+        g = self.ssh_g_all(out, "fake-personal-wsl")
+        self.assertEqual({k: g[k] for k in ("hostname", "port", "proxyjump", "user", "hostkeyalias",
+                                            "identityfile", "identitiesonly")},
+                         {"hostname": ["127.0.0.1"], "port": ["2222"], "proxyjump": ["fake-personal"],
+                          "user": ["henry"], "hostkeyalias": ["fake-personal-wsl"],
+                          "identityfile": ["~/.ssh/henry5720"], "identitiesonly": ["yes"]})
+
+    @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
+    def test_userspace_tailscale_proxycommand_follows_ts_net_hostname(self):
+        # 沒有 root 的 Linux 勾了 tailscale = userspace(#216):HostName 是 .ts.net 的才經 tailscaled。
+        # 樣板不列主機名稱(#457),所以照解密後的 HostName 判斷;跳板後面的(WSL)、公網的不套
+        env = self.age_source(with_key=True, with_hosts=True)
+        linux = {"chezmoi": {"os": "linux", "arch": "amd64", "uid": "1000", "homeDir": str(self.home),
+                             "kernel": {"osrelease": "6.8.0-1-generic"}}, "isProot": False, "tools": ["tailscale"]}
+        out = self.render_ssh(env, "linux", linux)
+        proxy = (f"{self.home}/.local/bin/tailscale --socket={self.home}/.local/state/tailscale/tailscaled.sock"
+                 " nc %h %p")
+        self.assertEqual(self.ssh_g_all(out, "fake-personal").get("proxycommand"), [proxy])
+        for host in ("fake-company", "fake-personal-wsl", "github.com"):
+            with self.subTest(host=host):
+                self.assertNotIn("proxycommand", self.ssh_g_all(out, host))
 
     @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
     def test_ssh_config_without_age_key_or_hosts_file_has_no_encrypted_hosts(self):
@@ -404,7 +399,7 @@ class WindowsDeployTest(unittest.TestCase):
             with self.subTest(with_key=with_key, with_hosts=with_hosts):
                 self.fresh_dirs()
                 out = self.render_ssh(self.age_source(with_key, with_hosts))
-                # 只有通用設定:跟 repo 現在(沒有加密檔、沒有 key)渲染出來的一樣,ssh -G 看不到假 host 的設定
+                # 只有通用設定:跟 repo 現在(沒有 key)渲染出來的一樣,ssh -G 看不到假 host 的設定
                 self.assertEqual(out, plain)
                 self.assertEqual(self.ssh_g_all(out, "fake-personal")["hostname"], ["fake-personal"])
 
