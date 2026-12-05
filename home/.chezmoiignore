@@ -131,6 +131,11 @@ AppData
 # 已經有 ~/.bash_profile 或 ~/.bash_login:login bash 讀的是它們、不讀 .profile,補了也沒用,不補。
 .profile
 {{ end }}
+{{ if not (or (eq .chezmoi.os "android") (index (includeTemplate "tool-install" . | fromJson).tools "openssh-server").install) }}
+# authorized_keys(#459):勾了 openssh-server 而且這台裝得了(照工具表判斷,同 install-openssh-server),或原生 Termux
+# (基底套件就有 openssh)才管。不管的機器,現有的 authorized_keys 不動。Windows 的 administrators_authorized_keys 手動。
+.ssh/authorized_keys
+{{ end }}
 {{ if eq .chezmoi.os "android" }}
 # 原生 Termux:移除舊 chezmoi MCP 條目的一次性遷移只對已經部署過舊版的 Ubuntu 機器有意義,
 # 而且要 python3;Termux 是新機器,排除掉。

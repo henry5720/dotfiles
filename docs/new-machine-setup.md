@@ -154,13 +154,12 @@ Termux 不用另外做：第 2.3 節那行本來就先 `pkg upgrade`。之後的
 clone、`chezmoi update` 走 HTTPS，不用 key；要 **push**（dotfiles、agent-config）或從這台
 **連其他機器**（ssh config 裡的 Tailscale 主機、平板）才需要。可以裝完再做。
 
-ssh config 的 `Host *` 給每台主機都試兩把 key：個人的 `~/.ssh/henry5720`，和公司發的 `~/.ssh/company-henry`
-（公司的機器、GitHub 都認）。不存在的那把會跳過（印一行 `no such identity`），所以放其中一把就能用。個人的還沒有就產一把：
+每台產自己的個人 key，不從別台複製私鑰（規則見 ssh config 開頭，理由見 [ADR 0007](adr/0007-ssh-keys-by-trust-scope.md)）：
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
 ssh-keygen -t ed25519 -C "<這台的名字>" -f ~/.ssh/henry5720
-cat ~/.ssh/henry5720.pub
+gh ssh-key add ~/.ssh/henry5720.pub --title "<這台的名字>"
 ```
 
 Windows（PowerShell）：
@@ -168,14 +167,16 @@ Windows（PowerShell）：
 ```powershell
 New-Item -ItemType Directory -Force $HOME\.ssh | Out-Null
 ssh-keygen -t ed25519 -C "<這台的名字>" -f $HOME\.ssh\henry5720
-Get-Content $HOME\.ssh\henry5720.pub
+gh ssh-key add $HOME\.ssh\henry5720.pub --title "<這台的名字>"
 ```
 
-公鑰加到要連的地方：
-
-- GitHub 的 [SSH keys](https://github.com/settings/keys)。`ssh -T git@github.com` 回 `successfully authenticated` 就對了。
-- 要連的主機：Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 會從 GitHub 自動加，見[GitHub 上的公鑰自動加進來](how-to/remote-access/sshd.md#github-上的公鑰自動加進來)。
+- `gh` 是選裝工具，還沒裝或沒登入就裝完、`gh auth login` 之後再做這步。
+- `gh ssh-key add` 回 `HTTP 404` 或說缺 `admin:public_key`：登入時沒拿這個 scope，跑 `gh auth refresh -h github.com -s admin:public_key` 補上再重跑。
+- `ssh -T git@github.com` 回 `successfully authenticated` 就對了。
+- 要讓這台 ssh 進別台：把 `~/.ssh/henry5720.pub` 那一行加進 repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml)，commit、push。
+  Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 就認得它，見[authorized_keys 由公鑰清單決定](how-to/remote-access/sshd.md#authorized_keys-由公鑰清單決定)。
   其他照[公鑰放哪、權限](how-to/remote-access/sshd.md#公鑰放哪權限)手動放；Windows 的管理員帳號不在 `~/.ssh`。
+- 公鑰清單只放本人裝置的 key；GitHub 帳號的 key 只管 push，不決定誰能登入。公司或客戶發的 key 不加到 GitHub、不進清單，放到要用它的那台，由 ssh config 指定給要用它的主機。
 
 push 自動走 SSH：chezmoi 部署的 `~/.gitconfig` 有 `url."git@github.com:".pushInsteadOf`，
 HTTPS clone 下來的 repo push 時改寫成 `git@github.com:`，remote 不用改。以前用 SSH clone 的機器
@@ -206,6 +207,9 @@ chezmoi 官方的[新機器一行指令](https://www.chezmoi.io/user-guide/daily
 - 憑證：只問勾了的工具用得到的，精簡一個都不問。
 - Git 身分：`git user.name`（預設 `henry`）與 `git user.email`，每台都問。
 - home repo 的位置：預設 `~/code`，每台都問（Windows 也問）。共用 git hook、OpenCode 不用問就能讀的目錄、`codegraph-setup-repo` 掃的目錄都照它。
+- age key：從密碼管理器複製 `AGE-SECRET-KEY-` 開頭那一行貼上；不信任的機器（別人的、客戶的）直接 Enter 留空。
+  有貼的話，ssh config 會多出加密的 Host 段；留空就只有通用設定，之後也不再問。
+  留空之後要補：把 key 存成 `~/.config/chezmoi/key.txt`（權限 600），再跑 `chezmoi init`。理由見 [ADR 0007](adr/0007-ssh-keys-by-trust-scope.md)。
 
 各用途預設勾哪些、勾哪個工具會問哪個憑證、config 怎麼存用途，見[用途與憑證](how-to/machine-use.md)。
 
@@ -375,7 +379,7 @@ cp -r <主 checkout>/.codegraph .codegraph && codegraph sync -q
 | 類別 | 內容 |
 |---|---|
 | **chezmoi 自動恢復** | 基底套件、勾選的選裝工具（含 zsh／插件與預設 shell、starship 提示列）、規則、OpenCode core config、agent preset、`modify_` 設定、`playwright-extension-attach`、`remote-access` 的 symlink、Git 全域 hooks、`codegraph-setup-repo`、Termux 字型。 |
-| **需登入或人工選擇** | 平板上的 app（Termux、Termux:X11）、Windows 字型、SSH private key、chezmoi 的憑證（勾了用得到的工具才問）與 2 個 Git 身分欄位、選裝工具選單、Claude OAuth、`gh auth login`、Claude plugin、Codex WakaTime hook 的首次同意。 |
+| **需登入或人工選擇** | 平板上的 app（Termux、Termux:X11）、Windows 字型、SSH private key、chezmoi 的憑證（勾了用得到的工具才問）、age key（可留空）與 2 個 Git 身分欄位、選裝工具選單、Claude OAuth、`gh auth login`、Claude plugin、Codex WakaTime hook 的首次同意。 |
 | **手動腳本** | Docker、swap、平板桌面、proot Ubuntu 的使用者。 |
 | **各 repo 需重跑** | `codegraph-setup-repo ~/code/<repo>`、該 repo 的 index 與必要 hook 轉接。 |
 
@@ -384,7 +388,7 @@ SSH private key 永遠不進 repo。Claude OAuth 永遠不搬移、不進 repo�
 ## 設定驗證
 
 ```bash
-chezmoi verify --exclude scripts   # 不看腳本：authorized_keys 那支每次 apply 都跑，永遠算沒對齊
+chezmoi verify --exclude scripts   # 不看腳本：zz-root-skipped-summary 那支每次 apply 都跑，永遠算沒對齊
 opencode
 npx --yes oh-my-opencode-slim@latest doctor
 ```

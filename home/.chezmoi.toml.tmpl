@@ -190,7 +190,46 @@
 {{-   end -}}
 {{-   $answerKeys = append $answerKeys $key -}}
 {{- end -}}
+{{- /* age key(#455):解密 repo 裡加密的 ssh Host 段(home/.ssh-hosts.age,見 private_dot_ssh/private_config.tmpl)。
+       key 檔放 chezmoi 設定目錄的 key.txt,只有本人讀得到(Linux、macOS、Termux 權限 600;Windows 關掉繼承的 ACL、只給目前使用者完全控制);
+       有這個檔才設 age identity,沒有就不設,ssh config 只出通用設定。
+       沒有 key 檔、也沒問過(ageKeyAsked)才問;留空 = 不信任的機器,記成問過,之後 init 不再問。
+       貼錯(不是 AGE-SECRET-KEY- 開頭)只警告、不記成問過:不用 fail,因為 `execute-template --init` 沒給的提示
+       會回傳提示文字本身,AGENTS.md 那行驗證會被擋下來。
+       之後要加:把 key 存成那個 key.txt 再跑 `chezmoi init`。key 不進 [data],只存在 key 檔一份。
+       用 chezmoi 內建的 age(useBuiltinAge 維持預設),機器上不用裝 age。
+       recipient(公鑰)從 key 算出來寫進 [age],`chezmoi encrypt`、`chezmoi edit` 才能加密。
+       寫檔:Go template 沒有寫檔的函式,只能經 output 叫 shell;key 先驗過只有 [0-9A-Z-],嵌進 PowerShell 字串不用跳脫。
+       Windows 先建空檔、設好 ACL 才寫入 key,設 ACL 失敗就不寫。
+       設定目錄不用 dir 取:sprig 的 dir 只認 /,遇到 C:\…\chezmoi.toml 會回 "."。 */ -}}
+{{- $ageKeyDir := regexReplaceAll `[\\/][^\\/]*$` .chezmoi.configFile "" -}}
+{{- $ageKeyFile := joinPath $ageKeyDir "key.txt" -}}
+{{- $ageKeyRetry := false -}}
+{{- if and (not (stat $ageKeyFile)) (not (hasKey . "ageKeyAsked")) -}}
+{{-   $ageKey := promptString "age key（AGE-SECRET-KEY-…，可留空）" "" | trim -}}
+{{-   if and $ageKey (not (regexMatch "^AGE-SECRET-KEY-[0-9A-Z-]+$" $ageKey)) -}}
+{{-     warnf "age key 要是 AGE-SECRET-KEY- 開頭的一整行(從密碼管理器複製),這次略過、下次 init 再問" -}}
+{{-     $ageKey = "" -}}
+{{-     $ageKeyRetry = true -}}
+{{-   end -}}
+{{-   if $ageKey -}}
+{{-     if $windows -}}
+{{-       $dirQ := $ageKeyDir | replace "'" "''" -}}
+{{-       $fileQ := $ageKeyFile | replace "'" "''" -}}
+{{-       $_ := output "powershell" "-NoProfile" "-Command" (printf "$ErrorActionPreference = 'Stop'; New-Item -ItemType Directory -Force -Path '%[1]s' | Out-Null; [IO.File]::WriteAllText('%[2]s', ''); $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls '%[2]s' /inheritance:r /grant:r \"*${sid}:F\" | Out-Null; if ($LASTEXITCODE) { exit 1 }; [IO.File]::WriteAllText('%[2]s', '%[3]s' + [char]10)" $dirQ $fileQ $ageKey) -}}
+{{-     else -}}
+{{-       $_ := output "sh" "-c" `umask 077 && mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"` "sh" $ageKeyFile $ageKey -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+{{- $ageRecipient := "" -}}
+{{- if stat $ageKeyFile -}}
+{{-   $ageRecipient = output .chezmoi.executable "--config" .chezmoi.configFile "age-keygen" "-y" $ageKeyFile | trim -}}
+{{- end -}}
 {{- $personal := default dict (index . "aiPersonal") -}}
+{{- if $ageRecipient }}
+encryption = "age"
+{{ end -}}
 
 [data]
 {{- range $answerKeys }}
@@ -199,10 +238,19 @@
     machineUse = {{ $use | quote }}
     tools = {{ $tools | toToml }}
     toolsSchema = 3
+{{- if not $ageKeyRetry }}
+    ageKeyAsked = true
+{{- end }}
 
     # 個人 Codex 使用的非秘密模型資料。
     [data.aiPersonal]
     codexModel = {{ default "" (index $personal "codexModel") | quote }}
+{{- if $ageRecipient }}
+
+[age]
+    identity = {{ $ageKeyFile | quote }}
+    recipient = {{ $ageRecipient | quote }}
+{{- end }}
 {{- if $windows }}
 
 {{/* Windows 的 .ps1 腳本(.chezmoiscripts/*.ps1)一律用 Windows PowerShell 5.1 跑,只對這個 process 繞過執行原則。

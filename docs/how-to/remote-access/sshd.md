@@ -20,7 +20,20 @@
 | [Windows](#windows) | `Start-Service sshd` | `Stop-Service sshd` | `Set-Service -Name sshd -StartupType 'Automatic'` | 22 |
 | [macOS](#macos) | 系統設定 → 一般 → 共享 → 遠端登入 | 同一處關掉 | 開了就常駐 | 22 |
 
-公鑰放哪、權限怎麼設見[公鑰放哪、權限](#公鑰放哪權限)。連的那一方的 `~/.ssh/config` 要寫對 `User` 和 `Port`，見 [`home/private_dot_ssh/private_config.tmpl`](../../../home/private_dot_ssh/private_config.tmpl)。常用的主機都寫在那份（IP 可能會變的在註解標出來）；只在一台臨時用的才寫在那台的 `~/.ssh/config.local`，不進 git，`chezmoi apply` 也不會蓋掉。
+公鑰放哪、權限怎麼設見[公鑰放哪、權限](#公鑰放哪權限)。連的那一方的 `~/.ssh/config` 要寫對 `User` 和 `Port`，見 [`home/private_dot_ssh/private_config.tmpl`](../../../home/private_dot_ssh/private_config.tmpl)。常用的主機寫在加密的 `home/.ssh-hosts.age`，apply 時解密插進那份；只在一台臨時用的才寫在那台的 `~/.ssh/config.local`，不進 git，`chezmoi apply` 也不會蓋掉。
+
+改加密的 Host 段要在 init 時貼過 age key 的機器上做（chezmoi 設定裡有 `[age]` 才能加解密）。明文暫存檔改完就刪：
+
+```bash
+f="$(chezmoi source-path)/.ssh-hosts.age"
+tmp="$(mktemp)"
+chezmoi decrypt "$f" --output "$tmp"
+"${EDITOR:-vi}" "$tmp"
+chezmoi encrypt "$tmp" --output "$f" && rm "$tmp"
+chezmoi apply ~/.ssh/config
+```
+
+然後到 `chezmoi cd` 的 repo 裡 commit `home/.ssh-hosts.age`。
 
 ## 公鑰放哪、權限
 
@@ -35,18 +48,22 @@
 Windows 帳號是不是管理員：`net localgroup administrators` 的清單裡有沒有它。
 `icacls` 回找不到 `Administrators` 時換成 SID `*S-1-5-32-544`（2026-11-20 繁中 Windows 11 用 `Administrators` 可以）。
 
-## GitHub 上的公鑰自動加進來
+## authorized_keys 由公鑰清單決定
 
-Linux、WSL 勾了 openssh-server，以及原生 Termux，每次 `chezmoi apply` 都抓 `https://github.com/<githubUser>.keys`，
-把還沒有的 key 加進 `~/.ssh/authorized_keys`（權限 600）。帳號在 [`home/.chezmoidata/github.yaml`](../../../home/.chezmoidata/github.yaml)。
-apply 會印「已加入 github.com/<帳號> 的公鑰…這些 key 可以登入這台」。
+Linux、WSL 勾了 openssh-server，以及原生 Termux，`chezmoi apply` 把 `~/.ssh/authorized_keys`（權限 600）寫成：
+repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../../../home/.chezmoidata/authorized-keys.yaml)
+加上這台的 `~/.ssh/authorized_keys.local`（不進 git，沒有就當空的）。其他行會被拿掉。
 
-- 新機器的 key 貼到 GitHub 的 [SSH keys](https://github.com/settings/keys)（為了 git push 本來就要貼），其他台下次 apply 就認得它。
-- 只加不刪：GitHub 上拿掉的 key 不會從各台移除，要收回就到那台刪掉那一行。手動加的 key 不會被洗掉。
-- 抓不到（離線、GitHub 掛）或抓到的不像公鑰，apply 照樣成功，只印警告，`authorized_keys` 不動。
-- Windows 不自動加：管理員帳號的 `administrators_authorized_keys` 要系統管理員權限，照[公鑰放哪、權限](#公鑰放哪權限)手動放。
+- **清單只放本人裝置的 key。** 清單裡的每一把都能登入每台已配置主機；公司發的 key、agent 或程式用的 key 不放。GitHub 帳號上的 key 只管 push，不會變成登入用的 key。
+- 新裝置：公鑰加一行進清單（見 Runbook 的[放 SSH key](../../new-machine-setup.md#22可選放-ssh-key)），其他台下次 apply 就認得它。
+- 收回：從清單刪掉那一行，各台下次 apply 就拿掉；有加在 GitHub 上的，也從 GitHub 刪。
+- 只有這台要放行的 key（例如別人的、還沒查清楚來源的）寫進 `~/.ssh/authorized_keys.local`。直接加進 `authorized_keys` 的行（例如 `ssh-copy-id`）下次 apply 會被拿掉；
+  chezmoi 發現檔案被改過會先問要不要覆蓋，在那之前把那行搬進 local 檔。
+- **第一次換成清單之前**，這台 `authorized_keys` 裡清單以外還要留的 key 先搬進 `authorized_keys.local`，不然第一次 apply 就被拿掉。
+- 清單是空的或有一行不像公鑰時，apply 會失敗，`authorized_keys` 不動。
+- Windows 不自動寫：管理員帳號的 `administrators_authorized_keys` 要系統管理員權限，照[公鑰放哪、權限](#公鑰放哪權限)手動放。
 
-腳本：[`run_after_authorized-keys-from-github`](../../../home/.chezmoiscripts/run_after_authorized-keys-from-github.sh.tmpl)。
+樣板：[`home/private_dot_ssh/private_authorized_keys.tmpl`](../../../home/private_dot_ssh/private_authorized_keys.tmpl)，哪些機器部署寫在 `home/.chezmoiignore`。
 
 ## Linux（有 root）
 
@@ -62,7 +79,7 @@ ss -ltn 'sport = :22'                           # 確認在聽 22
 
 - **Ubuntu 22.10 之後是 socket activation**：常駐的是 `ssh.socket`，有連線進來才起 `ssh.service`，
   所以 `ssh.service` 顯示 `disabled` 是正常的。不是 Ubuntu 的 Debian 系照舊 `sudo systemctl enable --now ssh`。
-- 公鑰：`ssh-copy-id <使用者>@<這台>`，或照[公鑰放哪、權限](#公鑰放哪權限)手動加。
+- 公鑰：本人裝置的 key 加進公鑰清單，見[authorized_keys 由公鑰清單決定](#authorized_keys-由公鑰清單決定)；只給這台的加進 `~/.ssh/authorized_keys.local`。沒勾 openssh-server 的機器 chezmoi 不管 `authorized_keys`，照舊 `ssh-copy-id <使用者>@<這台>` 或照[公鑰放哪、權限](#公鑰放哪權限)手動加。
 - 改了 `/etc/ssh/sshd_config` 先 `sudo sshd -t` 檢查，再 `sudo systemctl restart ssh`。
 
 出處：[Ubuntu Server〈OpenSSH server〉](https://ubuntu.com/server/docs/how-to/security/openssh-server/)、
@@ -150,7 +167,7 @@ logcat -s 'sshd:*'       # 連不上時看 log
   ```
 
   Termux:Boot 要跟 Termux 本體同一個來源（同一把簽章）。
-- 公鑰：`chezmoi apply` 會自動加，見[GitHub 上的公鑰自動加進來](#github-上的公鑰自動加進來)。
+- 公鑰：`chezmoi apply` 會寫，見[authorized_keys 由公鑰清單決定](#authorized_keys-由公鑰清單決定)。
 
 出處：[Termux Wiki〈Remote Access〉](https://wiki.termux.com/wiki/Remote_Access)、[termux-boot README](https://github.com/termux/termux-boot#how-to-use)。
 

@@ -1,124 +1,51 @@
+# ===============================================================
+# ssh 與 key 的規則(改這份之前先讀;為什麼這樣定見 docs/adr/0007-ssh-keys-by-trust-scope.md)
+# ===============================================================
+# A. 分 key 看信任範圍:一把 key 出事會波及另一群身分或機器,就分成另一把。同一個範圍裡私鑰不複製,
+#    每台產自己的;要多台共用一把,只能透過私鑰不落地的方式(密碼管理器的 SSH agent)。
+# B. 每台 authorized_keys 由 repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)決定,清單只放本人裝置的 key;
+#    GitHub 帳號的公鑰只管 push,不決定誰能登入。只有某一台要放行的 key,寫在那台不進 git 的 ~/.ssh/authorized_keys.local。
+# C. 每個 Host 群組都明寫用哪一把 key,並加 IdentitiesOnly yes;Host * 不列 key。
+# D. 程式用的 key 不寫在這裡:由用到的指令自己指定(GIT_SSH_COMMAND、repo 的 core.sshCommand),
+#    權限只給它需要的。
+# E. 具名 Host 段一律加密進 repo;不含主機名稱的萬用段(例如 Host *-wsl)可以留在這份明文樣板。
+#    只在某一台臨時用的,寫在那台不進 git 的 ~/.ssh/config.local。
+# F. 不是自己的主機,只放它工作需要的 key,例如一個 repo 一把 deploy key。
+# G. 收回一把 key:從 repo 清單刪掉那一行,各台下次 apply 自動拿掉;有加在 GitHub 上的,也從 GitHub 刪。
+
 # 只在這台臨時用的 Host 寫 ~/.ssh/config.local(不進 git);沒有這個檔也不報錯。
 # 要放最上面:寫在某個 Host 段底下的話,只有連那台時才讀得到。
 Include ~/.ssh/config.local
-
+{{/* 加密的 Host 段(#455、#457):所有具名 Host 都在 home/.ssh-hosts.age,照信任範圍分組、各自寫明 key。
+     找得到 age key 檔(init 時貼的,見 .chezmoi.toml.tmpl)、加密檔也在,才解密直接插在這裡
+     (不經 Include:有些 IDE 的主機清單不讀 Include)。少一個就只有下面的通用設定,不報錯。
+     插在通用設定前面:ssh 每個選項取第一次出現的值,Host 段寫的要先算。
+     .ssh-hosts.age 是 . 開頭,chezmoi 不會把它當 target 部署;改內容見 docs/how-to/remote-access/sshd.md。 */ -}}
+{{- $ageKeyFile := dig "age" "identity" "" .chezmoi.config -}}
+{{- if and $ageKeyFile (stat $ageKeyFile) (stat (joinPath .chezmoi.sourceDir ".ssh-hosts.age")) }}
+{{ include ".ssh-hosts.age" | decrypt | trim }}
+{{ end }}
 # ===============================================================
-# 1. GitHub
+# 1. 個人電腦的 WSL
 # ===============================================================
-Host github.com
-    HostName github.com
-    User git
-
-# ===============================================================
-# 2. Tailscale:個人 tailnet(tail0fed08)
-# ===============================================================
-# HostName 寫 MagicDNS 完整名稱(<裝置名>.<tailnet>.ts.net):短名只有同一個 tailnet 解析得到(#307),
-# IP 重新註冊就換;remote-access 的 serve 模式也用它組 https 網址。
-# Host 另給短別名(desktop、laptop),兩個都能連;Tailscale 的機器名稱不改(#419)。新增主機也要加進第 6 節。
-# 公司 tailnet 的 desktop-ifmbqh5 是另一台,不是它
-Host desktop henry-desktop
-    HostName henry-desktop.tail0fed08.ts.net
-    User henry
-
-Host laptop henry-laptop
-    HostName henry-laptop.tail0fed08.ts.net
-    User henry
-
-# Termux 的 sshd 聽 8022,帳號是 Termux 的 app 使用者
-Host phone
-    HostName phone.tail0fed08.ts.net
-    Port 8022
-    User u0_a358
-
-Host tablet
-    HostName tablet.tail0fed08.ts.net
-    Port 8022
-    User u0_a301
-
-# 公司的機器,在個人 tailnet。Host 不帶轉發:每條連線都帶的話第二條搶不到 port,
-# 要轉發另打一條,見 docs/how-to/remote-access/README.md。
-Host company-ec2
-    HostName company-ec2.tail0fed08.ts.net
-    User ubuntu
-    IdentitiesOnly yes
-
-# ===============================================================
-# 3. Tailscale:別的 tailnet 分享進來的
-# ===============================================================
-# 公司 tailnet(tail29dcee):公司收回分享,這兩台就連不到。
-Host lianghua
-    HostName lianghua.tail29dcee.ts.net
-    User user
-
-Host pos2-dev
-    HostName pos2-dev.tail29dcee.ts.net
-    User user
-
-# tail9e2c6a
-Host nettop
-    HostName nettop.tail9e2c6a.ts.net
-    User henry
-
-# ===============================================================
-# 4. 跳板後面的機器
-# ===============================================================
-# 量華的 Hyper-V 測試機,在 Default Switch 上。IP 重開機會變,所以用 <VM 裡的主機名>.mshome.net:
-# Default Switch 會把它寫進 lianghua 的 hosts.ics,ProxyJump 在 lianghua 那端解析。
-# HostKeyAlias 讓 known_hosts 記 vm-1/vm-2,不跟著名字或 IP 走。vm-2 是從 vm-1 複製的,帳號同樣是 user-1。
-Host vm-1
-    HostName vm-1.mshome.net
-    HostKeyAlias vm-1
-    User user-1
-    ProxyJump lianghua
-
-Host vm-2
-    HostName vm-2.mshome.net
-    HostKeyAlias vm-2
-    User user-1
-    ProxyJump lianghua
-
-# 個人電腦的 WSL:經那台 Windows 跳到它的 127.0.0.1:2222(WSL 的 sshd 只聽 127.0.0.1:2222,避開 Windows 的 22)。
-# 都叫 127.0.0.1,所以每台用 HostKeyAlias 分開記 host key。
-Host henry-desktop-wsl
-    ProxyJump henry-desktop
-    HostKeyAlias henry-desktop-wsl
-
-Host henry-laptop-wsl
-    ProxyJump henry-laptop
-    HostKeyAlias henry-laptop-wsl
-
+# 加密檔裡的 <名稱>-wsl 只寫 ProxyJump(那台 Windows)與 HostKeyAlias,其他在這裡:本人的機器 → 個人 key。
 # Port 跟 WSL 那台 sshd 聽的同一個值(.chezmoidata/openssh-server.yaml)。
 # 不寫 localhost:Windows 的 localhost 先解析成 ::1,WSL 的 mirrored 網路模式不支援 ::1,連過去會被直接關掉
 Host *-wsl
     HostName 127.0.0.1
     Port {{ .opensshServer.wslPort }}
     User henry
-
-# ===============================================================
-# 5. 公網
-# ===============================================================
-# Oracle 有兩個帳號(tenancy),Always Free 額度各算各的;判斷某台屬於哪個帳號見 docs/how-to/oracle-vps.md。
-
-# 我的(tenancy A)。Console 上叫 a1-2c12g。跑著 keepalive(~/bin/oci-keepalive.sh)防閒置回收,別停
-Host henry-a1
-    HostName 129.80.13.225
-    User ubuntu
-
-# 別人的機器(hermes、openab)和 company-ec2-public 是公網 IP,不放 public repo,寫在要連的那台的 ~/.ssh/config.local。
+    IdentityFile ~/.ssh/henry5720
+    IdentitiesOnly yes
 {{- if includeTemplate "tailscale-userspace" . }}
 
 # ===============================================================
-# 6. 沒有 root:tailnet 主機經 userspace tailscale
+# 2. 沒有 root:tailnet 主機經 userspace tailscale
 # ===============================================================
 # userspace tailscale 沒有網卡,連線和解析都經 tailscaled(見 .chezmoitemplates/tailscale-userspace)。
-# 跳板後面的機器不用列:跳板那一段已經經過這裡,它們自己是跳板上的 localhost 或區網 IP。
-Host desktop henry-desktop laptop henry-laptop phone tablet lianghua pos2-dev nettop company-ec2
+# 不列主機名稱(名稱在加密檔):Match host 比對的是上面 Host 段給的 HostName,.ts.net 結尾就是 tailnet 主機。
+# 要放在 Host 段後面,比對時 HostName 才已經換好。跳板後面的機器不會比到:它們的 HostName 是跳板上的
+# localhost 或區網名稱,跳板那一段已經經過這裡。
+Match host *.ts.net
     ProxyCommand {{ .chezmoi.homeDir }}/.local/bin/tailscale --socket={{ .chezmoi.homeDir }}/.local/state/tailscale/tailscaled.sock nc %h %p
 {{- end }}
-
-# key 統一在這裡給,每個 Host 都照順序試這兩把;某台要專用的 key 再到那個 Host 段寫 IdentityFile。
-# henry5720 是個人的 key,先試;company-henry 是公司發的(dev-henry.pem 改名),公司的機器和 GitHub 都認。
-# 不存在的檔 ssh 會跳過,所以只放其中一把的機器也能用。
-Host *
-    IdentityFile ~/.ssh/henry5720
-    IdentityFile ~/.ssh/company-henry

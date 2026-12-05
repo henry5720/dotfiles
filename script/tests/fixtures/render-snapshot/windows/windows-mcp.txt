@@ -41,6 +41,7 @@ windows-mcp      讓 agent 操作 Windows 桌面(截圖、點擊、打字)的 MC
     machineUse = "custom"
     tools = ["windows-mcp"]
     toolsSchema = 3
+    ageKeyAsked = true
 
     # 個人 Codex 使用的非秘密模型資料。
     [data.aiPersonal]
