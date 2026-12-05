@@ -294,7 +294,7 @@ class WindowsDeployTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ssh"), "沒有 ssh client")
     def test_ssh_config_template_has_no_named_hosts_or_keys_for_everyone(self):
-        # public repo 看不到任何主機(#457):樣板的 Host 只有萬用字元;沒有列給所有主機的 key(規則 3)
+        # public repo 看不到任何主機(#457):樣板的 Host 只有萬用字元;沒有列給所有主機的 key(規則 C)
         out = self.render("home/private_dot_ssh/private_config.tmpl", [])
         patterns = [p for line in re.findall(r"(?m)^Host (.+)$", out) for p in line.split()]
         self.assertEqual([p for p in patterns if "*" not in p], [])

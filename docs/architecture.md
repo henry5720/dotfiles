@@ -51,6 +51,7 @@ docs/                           文件（見 README 的文件索引）
 - [ ] 安裝指令 `chezmoi init --apply henry5720` 裡的帳號要自己改：這行在 chezmoi 拉 repo 之前就要打，讀不到上一項的 data 檔
 - [ ] AI provider、model 與 agent 規則（`home/dot_codex/`、`home/dot_config/opencode/`、`home/private_dot_pi/`、agent-config）
 - [ ] ssh config 的 Host 段：加密的 Host 檔 `home/.ssh-hosts.age` 是原作者的，刪掉，或用自己的 age key 產一份新的。`chezmoi init` 時 age key 留空，ssh config 就只有通用設定
+- [ ] ssh config 明文樣板裡的 `Host *-wsl`（[`home/private_dot_ssh/private_config.tmpl`](../home/private_dot_ssh/private_config.tmpl)）：`User` 和 `IdentityFile` 的 key 檔名是原作者的，改成自己的
 - [ ] 已有設定的機器先備份；不要未檢查就部署別人的個人 dotfiles
 - [ ] 憑證不進 git，`chezmoi init` 時才問、存在 `~/.config/chezmoi/chezmoi.toml`；不信任或共用的機器不要填真實憑證
 

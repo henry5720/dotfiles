@@ -1,16 +1,17 @@
 # ===============================================================
 # ssh 與 key 的規則(改這份之前先讀;為什麼這樣定見 docs/adr/0007-ssh-keys-by-trust-scope.md)
 # ===============================================================
-# 1. 分 key 看信任範圍:一把 key 出事會波及另一群身分或機器,就分成另一把。同一個範圍裡私鑰不複製,
+# A. 分 key 看信任範圍:一把 key 出事會波及另一群身分或機器,就分成另一把。同一個範圍裡私鑰不複製,
 #    每台產自己的;要多台共用一把,只能透過私鑰不落地的方式(密碼管理器的 SSH agent)。
-# 2. 每台 authorized_keys 由 repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)決定,清單只放本人裝置的 key;
+# B. 每台 authorized_keys 由 repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)決定,清單只放本人裝置的 key;
 #    GitHub 帳號的公鑰只管 push,不決定誰能登入。只有某一台要放行的 key,寫在那台不進 git 的 ~/.ssh/authorized_keys.local。
-# 3. 每個 Host 群組都明寫用哪一把 key,並加 IdentitiesOnly yes;Host * 不列 key。
-# 4. 程式用的 key 不寫在這裡:由用到的指令自己指定(GIT_SSH_COMMAND、repo 的 core.sshCommand),
+# C. 每個 Host 群組都明寫用哪一把 key,並加 IdentitiesOnly yes;Host * 不列 key。
+# D. 程式用的 key 不寫在這裡:由用到的指令自己指定(GIT_SSH_COMMAND、repo 的 core.sshCommand),
 #    權限只給它需要的。
-# 5. Host 段一律加密進 repo;只在某一台臨時用的,寫在那台不進 git 的 ~/.ssh/config.local。
-# 6. 不是自己的主機,只放它工作需要的 key,例如一個 repo 一把 deploy key。
-# 7. 收回一把 key:從 repo 清單刪掉那一行,各台下次 apply 自動拿掉;有加在 GitHub 上的,也從 GitHub 刪。
+# E. 具名 Host 段一律加密進 repo;不含主機名稱的萬用段(例如 Host *-wsl)可以留在這份明文樣板。
+#    只在某一台臨時用的,寫在那台不進 git 的 ~/.ssh/config.local。
+# F. 不是自己的主機,只放它工作需要的 key,例如一個 repo 一把 deploy key。
+# G. 收回一把 key:從 repo 清單刪掉那一行,各台下次 apply 自動拿掉;有加在 GitHub 上的,也從 GitHub 刪。
 
 # 只在這台臨時用的 Host 寫 ~/.ssh/config.local(不進 git);沒有這個檔也不報錯。
 # 要放最上面:寫在某個 Host 段底下的話,只有連那台時才讀得到。
@@ -19,7 +20,7 @@ Include ~/.ssh/config.local
      找得到 age key 檔(init 時貼的,見 .chezmoi.toml.tmpl)、加密檔也在,才解密直接插在這裡
      (不經 Include:有些 IDE 的主機清單不讀 Include)。少一個就只有下面的通用設定,不報錯。
      插在通用設定前面:ssh 每個選項取第一次出現的值,Host 段寫的要先算。
-     .ssh-hosts.age 是 . 開頭,chezmoi 不會把它當 target 部署;改內容用 `chezmoi decrypt`、`chezmoi encrypt`。 */ -}}
+     .ssh-hosts.age 是 . 開頭,chezmoi 不會把它當 target 部署;改內容見 docs/how-to/remote-access/sshd.md。 */ -}}
 {{- $ageKeyFile := dig "age" "identity" "" .chezmoi.config -}}
 {{- if and $ageKeyFile (stat $ageKeyFile) (stat (joinPath .chezmoi.sourceDir ".ssh-hosts.age")) }}
 {{ include ".ssh-hosts.age" | decrypt | trim }}

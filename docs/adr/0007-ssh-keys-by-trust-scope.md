@@ -19,7 +19,7 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 - ssh config 的 Host 段全部用 chezmoi 的 age 加密放進 repo。`chezmoi init` 時貼 age key 才解密；留空就只部署通用設定，apply 照樣成功。
 - 清掉現行內容裡的客戶資料，git 歷史不改寫。
 
-規則和這份 ADR 先進來；加密 Host 段、各組指定 key 由 #455、#457 實作。
+加密 Host 段由 #455 實作、各組指定 key 由 #457 實作。
 
 ## Considered Options
 

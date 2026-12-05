@@ -23,11 +23,11 @@ USE_PROMPT = "用途：按一個字母（full 完整／minimal 精簡：只要 s
 # 精簡的預設組合(#273,獨立的期望值):只放 shell 體驗
 LEAN = ["zsh", "starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch"]
 TOOLS_PROMPT = "選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）"
+AGE_PROMPT = "age key（AGE-SECRET-KEY-…，可留空）"
 SECRETS = ["--promptString", "git user.name=e2e", "--promptString", "git user.email=e2e@example.com",
            "--promptString", "code-server 密碼=x", "--promptString", "codex-lb API key=x",
            "--promptString", "Context7 API key（可留空）=", "--promptString", "Graphify API key（可留空）=", "--promptString", "Discord bot token，給 discord MCP（可留空）=", "--promptString", "WakaTime API key（可留空）=",
-           "--promptString", "age key（AGE-SECRET-KEY-…，可留空）="]
-AGE_PROMPT = "age key（AGE-SECRET-KEY-…，可留空）"
+           "--promptString", f"{AGE_PROMPT}="]
 
 WSL = {"chezmoi": {"kernel": {"osrelease": "5.15.167.4-microsoft-standard-WSL2"}}}
 ARM = {"chezmoi": {"arch": "arm64"}}
@@ -85,14 +85,14 @@ class ToolStatusTest(unittest.TestCase):
         template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
         return self.chezmoi(env, "execute-template", "--init", *flags, stdin=template, check=check)
 
-    def init_age(self, key, data=None, check=True, env={}, path_prepend=None):
+    def init_age(self, key, data=None, check=True, env=None, path_prepend=None):
         """全新機器跑 config 樣板,age key 提示回答 key(其他提示同 init)。"""
         pairs = [SECRETS[i:i + 2] for i in range(0, len(SECRETS), 2)]
         flags = [f for p in pairs if not p[1].startswith(f"{AGE_PROMPT}=") for f in p]
         flags += ["--promptString", f"{AGE_PROMPT}={key}"]
         flags += ["--promptChoice", f"{USE_PROMPT}=m"]
         template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
-        return self.chezmoi(env, "execute-template", "--init", *flags, data=data, stdin=template, check=check,
+        return self.chezmoi(env or {}, "execute-template", "--init", *flags, data=data, stdin=template, check=check,
                             path_prepend=path_prepend)
 
     def render(self, env, path, tools):
