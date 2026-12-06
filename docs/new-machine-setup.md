@@ -208,8 +208,10 @@ chezmoi 官方的[新機器一行指令](https://www.chezmoi.io/user-guide/daily
 - Git 身分：`git user.name`（預設 `henry`）與 `git user.email`，每台都問。
 - home repo 的位置：預設 `~/code`，每台都問（Windows 也問）。共用 git hook、OpenCode 不用問就能讀的目錄、`codegraph-setup-repo` 掃的目錄都照它。
 - age key：從密碼管理器複製 `AGE-SECRET-KEY-` 開頭那一行貼上；不信任的機器（別人的、客戶的）直接 Enter 留空。
-  有貼的話，ssh config 會多出加密的 Host 段；留空就只有通用設定，之後也不再問。
-  留空之後要補：把 key 存成 `~/.config/chezmoi/key.txt`（權限 600），再跑 `chezmoi init`。理由見 [ADR 0007](adr/0007-ssh-keys-by-trust-scope.md)。
+  有貼的話，ssh config 會多出加密的 Host 段；留空就只有通用設定，之後也不再問（理由見 [ADR 0007](adr/0007-ssh-keys-by-trust-scope.md)）。
+  留空之後要補，二選一，最後都跑 `chezmoi apply`：
+  - 刪掉 `~/.config/chezmoi/chezmoi.toml` 裡的 `ageKeyAsked = true`，再跑 `chezmoi init`，會再問一次（寫檔、權限由樣板處理，Windows 也一樣）。
+  - 把 key 存成 `~/.config/chezmoi/key.txt`（權限 600），再跑 `chezmoi init`。
 
 各用途預設勾哪些、勾哪個工具會問哪個憑證、config 怎麼存用途，見[用途與憑證](how-to/machine-use.md)。
 

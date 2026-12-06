@@ -198,7 +198,7 @@
        會回傳提示文字本身,AGENTS.md 那行驗證會被擋下來。
        之後要加:把 key 存成那個 key.txt 再跑 `chezmoi init`。key 不進 [data],只存在 key 檔一份。
        用 chezmoi 內建的 age(useBuiltinAge 維持預設),機器上不用裝 age。
-       recipient(公鑰)從 key 算出來寫進 [age],`chezmoi encrypt`、`chezmoi edit` 才能加密。
+       recipient(公鑰)從 key 算出來寫進 [age],`chezmoi encrypt`、`chezmoi edit-encrypted` 才能加密。
        寫檔:Go template 沒有寫檔的函式,只能經 output 叫 shell;key 先驗過只有 [0-9A-Z-],嵌進 PowerShell 字串不用跳脫。
        Windows 先建空檔、設好 ACL 才寫入 key,設 ACL 失敗就不寫。
        設定目錄不用 dir 取:sprig 的 dir 只認 /,遇到 C:\…\chezmoi.toml 會回 "."。 */ -}}

@@ -22,14 +22,10 @@
 
 公鑰放哪、權限怎麼設見[公鑰放哪、權限](#公鑰放哪權限)。連的那一方的 `~/.ssh/config` 要寫對 `User` 和 `Port`，見 [`home/private_dot_ssh/private_config.tmpl`](../../../home/private_dot_ssh/private_config.tmpl)。常用的主機寫在加密的 `home/.ssh-hosts.age`，apply 時解密插進那份；只在一台臨時用的才寫在那台的 `~/.ssh/config.local`，不進 git，`chezmoi apply` 也不會蓋掉。
 
-改加密的 Host 段要在 init 時貼過 age key 的機器上做（chezmoi 設定裡有 `[age]` 才能加解密）。明文暫存檔改完就刪：
+改加密的 Host 段要在 init 時貼過 age key 的機器上做（chezmoi 設定裡有 `[age]` 才能加解密）。用 [`chezmoi edit-encrypted`](https://www.chezmoi.io/reference/commands/edit-encrypted/)：解密到暫存目錄、開編輯器，存檔關掉後再加密回去：
 
 ```bash
-f="$(chezmoi source-path)/.ssh-hosts.age"
-tmp="$(mktemp)"
-chezmoi decrypt "$f" --output "$tmp"
-"${EDITOR:-vi}" "$tmp"
-chezmoi encrypt "$tmp" --output "$f" && rm "$tmp"
+chezmoi edit-encrypted "$(chezmoi source-path)/.ssh-hosts.age"
 chezmoi apply ~/.ssh/config
 ```
 
