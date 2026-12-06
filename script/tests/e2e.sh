@@ -20,7 +20,7 @@
 # 再照抄 README 那行:source 已經在,chezmoi init 就不 clone,直接用它渲染、apply。
 # (不把路徑直接給 init:clone 本機路徑要外部 git,連 go-git 也是,但全新機器還沒有 git。
 #  真的從 GitHub clone 那段由「chezmoi init henry5720 猜出 HTTPS」那項檢查驗。)
-# 機器上不放 SSH key(新機器本來就可以沒有);authorized_keys 那段才放一把假 key,當作手動加的。
+# 機器上不放 SSH key(新機器本來就可以沒有);authorized_keys 那段才放一把假 key,當作 authorized_keys.local 裡的。
 # 秘密類 prompt 用 --promptString 給假值。
 #
 # 要加檢查項目:改下面「目標:<目標>」那一段的 scenario_<目標>,其他地方不用動。
@@ -105,31 +105,25 @@ check_git_remotes() {
 }
 
 # 瀏覽器與轉發(#261、#278):一兩行指令的包裝都拿掉了,指令寫在 docs/how-to/remote-access/。
-# ssh config 只有不帶轉發的 company-ec2,沒有 company-ec2-attach／-socks／-chrome 這些轉發別名;
+# ssh config 沒有轉發(Host 段在加密檔,e2e 沒有 age key,只看得到通用設定);
 # ~/.local/bin 沒有 remote-chrome、remote-chrome-headless。
 check_no_browser_wrappers() {
-  check "ssh config 沒有轉發別名,company-ec2 不帶任何轉發" \
-    "[ -f ~/.ssh/config ] && ! grep -Eqi '^[[:space:]]*Host .*company-ec2-(attach|socks|chrome)' ~/.ssh/config && ! ssh -G company-ec2 | grep -Ei '^(localforward|remoteforward|dynamicforward) '"
+  check "ssh config 沒有任何轉發" \
+    "[ -f ~/.ssh/config ] && ! grep -Eqi '^[[:space:]]*(LocalForward|RemoteForward|DynamicForward)' ~/.ssh/config"
   check "沒有 ~/.local/bin/remote-chrome、remote-chrome-headless" \
     "[ ! -e ~/.local/bin/remote-chrome ] && [ ! -L ~/.local/bin/remote-chrome ] && [ ! -e ~/.local/bin/remote-chrome-headless ] && [ ! -L ~/.local/bin/remote-chrome-headless ]"
 }
 
-# authorized_keys 從 github.com/<githubUser>.keys 抓(#402)。帳號讀 .chezmoidata/github.yaml,fork 改了這裡跟著換。
-# 容器能連外,但 GitHub 掛了也要過:
-# 硬性檢查只看「抓得到就加、抓不到就警告」都成立的事;「GitHub 上的 key 都在」只在容器這時抓得到才比。
-# 抓不到的情況另外用假 curl(exit 6)跑一次。$FIX/key.pub 當作手動複製過去的 key。
-check_authorized_keys() {  # check_authorized_keys <跑一次腳本的容器內指令>
-  local user; user=$(awk '/^githubUser:/{print $2}' "$REPO/home/.chezmoidata/github.yaml")
-  local blob="\$(awk '{print \$2}' $FIX/key.pub)"
-  step "手動加一把 key 進 authorized_keys(模擬手動複製過去的)" "mkdir -p ~/.ssh && cat $FIX/key.pub >> ~/.ssh/authorized_keys"
-  check "跑兩次都 exit 0,印出加了 github.com/$user 的 key,或抓不到的警告" \
-    "for i in 1 2; do out=\$($1 2>&1) || exit 1; echo \"\$out\"; grep -qE '已加入 github.com/$user 的公鑰|警告:抓不到' <<<\"\$out\" || exit 1; done"
-  check "手動加的 key 還在、只有一行;沒有重複的行;權限 600" \
-    "[ \"\$(grep -cF \"$blob\" ~/.ssh/authorized_keys)\" = 1 ] && [ -z \"\$(grep -v '^\$' ~/.ssh/authorized_keys | sort | uniq -d)\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
-  check "這時抓得到 GitHub 的話,上面每把 key 都在 authorized_keys" \
-    "keys=\$(curl -fsSL --max-time 30 https://github.com/$user.keys) || { echo '抓不到 GitHub,略過比對'; exit 0; }; printf '%s\n' \"\$keys\" | awk '{print \$2}' | while read -r b; do grep -qF \"\$b\" ~/.ssh/authorized_keys || exit 1; done"
-  check "抓不到 GitHub(假 curl exit 6):exit 0、印警告、authorized_keys 不動" \
-    "mkdir -p ~/nocurl && printf '#!%s\nexit 6\n' \"\$(command -v sh)\" > ~/nocurl/curl && chmod +x ~/nocurl/curl && before=\$(cat ~/.ssh/authorized_keys) && out=\$(PATH=~/nocurl:\$PATH; $1 2>&1); r=\$?; rm -rf ~/nocurl; echo \"\$out\"; [ \$r = 0 ] && grep -q '警告:抓不到' <<<\"\$out\" && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$before\" ]"
+# authorized_keys = repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)+ ~/.ssh/authorized_keys.local(#459)。
+# $FIX/key.pub 當作只給這台的 key 放進 local 檔;authorized_keys 先塞一行清單以外的,apply 後要被拿掉。
+# 塞過之後檔案跟 chezmoi 上次寫的不一樣,不加 --force 的話 --no-tty 會停在「要不要覆蓋」。
+AUTH_LIST="~/.local/share/chezmoi/home/.chezmoidata/authorized-keys.yaml"
+check_authorized_keys() {  # check_authorized_keys <apply 指令,要帶 --force>
+  step "local 檔放一把 key、authorized_keys 塞一行清單以外的" \
+    "mkdir -p ~/.ssh && cat $FIX/key.pub > ~/.ssh/authorized_keys.local && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStale stale-key' >> ~/.ssh/authorized_keys"
+  check "apply exit 0" "$1"
+  check "authorized_keys 剛好是清單加 local 檔、清單以外的行拿掉;權限 600" \
+    "expected=\$( { sed -n 's/^  - //p' $AUTH_LIST; cat $FIX/key.pub; } ) && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$expected\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
 }
 
 # 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-access skill,
@@ -169,6 +163,7 @@ SECRET_FLAGS=(
   --promptString 'Graphify API key（可留空）='
   --promptString 'Discord bot token，給 discord MCP（可留空）='
   --promptString 'WakaTime API key（可留空）='
+  --promptString 'age key（AGE-SECRET-KEY-…，可留空）='
 )
 GIT_FLAGS=(
   --promptString 'git user.name=e2e'
@@ -575,10 +570,9 @@ scenario_ubuntu() {
   check_no_tool wakatime
   check_no_tool opencode
   check_no_tool pi
-  check "沒勾 openssh-server:authorized_keys 腳本渲染成空的、沒跑" \
-    "! chezmoi status | grep -q authorized-keys-from-github && ! grep -q 'github.com/henry5720 的公鑰' ~/e2e-init.log"
-  # 不為了這項裝 sshd:渲染時給 tools 勾 openssh-server,直接跑渲染出來的腳本(authorized_keys 跟 sshd 裝了沒無關)
-  check_authorized_keys "chezmoi execute-template --override-data '{\"tools\":[\"openssh-server\"]}' < ~/.local/share/chezmoi/home/.chezmoiscripts/run_after_authorized-keys-from-github.sh.tmpl | sh"
+  check "沒勾 openssh-server:chezmoi 不管 authorized_keys" "! chezmoi managed | grep -qx .ssh/authorized_keys"
+  # 不為了這項裝 sshd:apply 時給 tools 勾 openssh-server,只 apply 這個檔(authorized_keys 跟 sshd 裝了沒無關)
+  check_authorized_keys "chezmoi apply --no-tty --force --override-data '{\"tools\":[\"openssh-server\"]}' ~/.ssh/authorized_keys"
   check_snapserver
   check_snapclient
   # agent 有裝、wakatime 沒勾:不裝 plugin
@@ -597,7 +591,7 @@ scenario_ubuntu() {
   check "tailscale 在沒有 systemd 時跳過啟用,而不是失敗" "grep -q 'PID 1 不是 systemd' ~/e2e-init.log"
   # ssh client 補裝與 userspace tailscale 的 ProxyCommand 只給沒有 root 的機器(#216)
   check "有 root:ssh config 沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
-    "grep -Eq '^Host company-ec2( |\$)' ~/.ssh/config && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/bin/ssh ] && [ ! -e ~/.local/opt/openssh ]"
+    "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/bin/ssh ] && [ ! -e ~/.local/opt/openssh ]"
   check "zshrc 沒被 installer 改動(nvm 等不能往 ~/.zshrc 追加)" "chezmoi verify ~/.zshrc"
   # Termux 用 .chezmoiignore 排除這支;Ubuntu 上要照常跑(scriptState 記下它的名字就是跑完了)。
   # 沒有 python3 時它渲染成空的(#421);這台的 python3 是 codex 的依賴套件裝的,所以要有跑
@@ -813,11 +807,11 @@ scenario_ubuntu() {
   check "免回答安裝那一行的用途提示跟樣板一致(new-machine-setup、no-root-machine)" \
     "for f in docs/new-machine-setup.md docs/how-to/no-root-machine.md; do grep -qF -e $(printf '%q' "--promptChoice \"$(use_choice minimal)\"") ~/.local/share/chezmoi/\$f || { echo \"\$f 沒有\"; exit 1; }; done"
   # 用途那題的選項是字母 f/m/c,直接 Enter 用預設(#222)。--no-tty 時答案從 stdin 一行一題讀:
-  # 用途、選單(Enter = 預設勾選)、git user.name(Enter = henry)、home repo 的位置(Enter = ~/code)
+  # 用途、選單(Enter = 預設勾選)、git user.name(Enter = henry)、home repo 的位置(Enter = ~/code)、age key(Enter = 留空)
   check "用途那題打 m 得到 minimal" \
-    "printf 'm\\n\\n\\n\\n' | chezmoi --config /tmp/use-m.toml init --no-tty --promptString 'git user.email=e2e@example.com' && $(printf "$use_is" minimal /tmp/use-m.toml) && grep -qxF '$LEAN_TOML' /tmp/use-m.toml"
+    "printf 'm\\n\\n\\n\\n\\n' | chezmoi --config /tmp/use-m.toml init --no-tty --promptString 'git user.email=e2e@example.com' && $(printf "$use_is" minimal /tmp/use-m.toml) && grep -qxF '$LEAN_TOML' /tmp/use-m.toml"
   check "用途那題直接 Enter 得到 minimal" \
-    "printf '\\n\\n\\n\\n' | chezmoi --config /tmp/use-enter.toml init --no-tty --promptString 'git user.email=e2e@example.com' && $(printf "$use_is" minimal /tmp/use-enter.toml)"
+    "printf '\\n\\n\\n\\n\\n' | chezmoi --config /tmp/use-enter.toml init --no-tty --promptString 'git user.email=e2e@example.com' && $(printf "$use_is" minimal /tmp/use-enter.toml)"
   check "用途不是三個之一時報 invalid choice" \
     "$(render_cmd /tmp/u-none.toml --promptChoice "$(use_choice server)") 2>&1 | grep -q 'invalid choice'"
   # 存用途的機器:預設組合改了(這裡用「config 裡的 tools 是舊的」模擬),init 就跟上
@@ -1238,7 +1232,7 @@ scenario_termux() {
     "[ -x ~/.local/bin/tools ] && sh_path=\$(head -n1 ~/.local/bin/tools | sed 's/^#!//') && [ -x \"\$sh_path\" ]"
   # openssh 是 Termux 的基底套件;ssh client 補裝、userspace tailscale 的 ProxyCommand 只看 Linux(#216)
   check "ssh config 已部署、沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
-    "grep -Eq '^Host company-ec2( |\$)' ~/.ssh/config && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/opt/openssh ]"
+    "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/opt/openssh ]"
   # playwright-extension-attach、remote-access 要勾 agent-config 才部署,Termux 沒有
   check_no_browser_wrappers
   check_playwright_extension_attach no
@@ -1253,12 +1247,12 @@ scenario_termux() {
     "chezmoi state dump --format json | jq -e '[.scriptState[].name] | index(\".chezmoiscripts/termux-reload-settings.sh\")'"
   check "reload 失敗只印警告(容器沒有 Android 的 app_process)" \
     "grep -q 'termux-reload-settings 失敗' ~/e2e-init.log"
-  # 用途與選單跟 Linux 一樣會問(#274):--no-tty 時答案從 stdin 一行一題讀(用途、選單、git user.name、home repo 的位置),
+  # 用途與選單跟 Linux 一樣會問(#274):--no-tty 時答案從 stdin 一行一題讀(用途、選單、git user.name、home repo 的位置、age key),
   # 提示文字會印出來。另一份 config,不動上面裝好的那份。
   check "init 出用途與選裝工具選單(打 m、選單 Enter 得到精簡)" \
-    "out=\$(printf 'm\\n\\n\\n\\n' | chezmoi --config ~/q-use.toml init --no-tty --promptString 'git user.email=e2e@example.com' 2>&1); grep -qF $(printf '%q' "$USE_PROMPT") <<<\"\$out\" && grep -qF $(printf '%q' "$TOOLS_PROMPT") <<<\"\$out\" && grep -qx '    machineUse = \"minimal\"' ~/q-use.toml && grep -qxF '$TERMUX_TOML' ~/q-use.toml"
+    "out=\$(printf 'm\\n\\n\\n\\n\\n' | chezmoi --config ~/q-use.toml init --no-tty --promptString 'git user.email=e2e@example.com' 2>&1); grep -qF $(printf '%q' "$USE_PROMPT") <<<\"\$out\" && grep -qF $(printf '%q' "$TOOLS_PROMPT") <<<\"\$out\" && grep -qx '    machineUse = \"minimal\"' ~/q-use.toml && grep -qxF '$TERMUX_TOML' ~/q-use.toml"
   check "選單列全部工具,Termux 裝不了的標原因(tailscale 提示裝 Android app)" \
-    "out=\$(printf 'c\\n\\n\\n\\n' | chezmoi --config ~/q-menu.toml init --no-tty --promptString 'git user.email=e2e@example.com' 2>&1); grep -q 'claude .*（裝不了：' <<<\"\$out\" && grep -q 'tailscale .*（裝不了：.*Android app' <<<\"\$out\" && grep -q 'agent-config .*（裝不了：' <<<\"\$out\""
+    "out=\$(printf 'c\\n\\n\\n\\n\\n' | chezmoi --config ~/q-menu.toml init --no-tty --promptString 'git user.email=e2e@example.com' 2>&1); grep -q 'claude .*（裝不了：' <<<\"\$out\" && grep -q 'tailscale .*（裝不了：.*Android app' <<<\"\$out\" && grep -q 'agent-config .*（裝不了：' <<<\"\$out\""
   check "config 存精簡、tools 跟 Ubuntu 的精簡一樣" \
     "grep -qxF '$TERMUX_TOML' ~/.config/chezmoi/chezmoi.toml && grep -qx '    machineUse = \"minimal\"' ~/.config/chezmoi/chezmoi.toml"
   check "沒裝 tailscale、btop" "! command -v tailscale && ! command -v btop"
@@ -1268,21 +1262,20 @@ scenario_termux() {
   # Termux 的 chsh 寫的是 ~/.termux/shell 這個 symlink,不是 passwd。
   check_zsh_env "readlink -f ~/.termux/shell"
 
-  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),也不用手動放 key:每次 apply 都從 GitHub 抓(#402)
-  bold "▶ authorized_keys 從 GitHub 抓"
-  check "init --apply 時就跑了:印出加了誰的 key,或抓不到的警告" \
-    "grep -qE '已加入 github.com/henry5720 的公鑰|警告:抓不到' ~/e2e-init.log"
-  check "authorized_keys 腳本每次 apply 都跑(chezmoi status 一直是 R)" "chezmoi status | grep -qE '^.?R.*authorized-keys-from-github'"
-  check_authorized_keys "chezmoi apply --no-tty"
+  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),也不用手動放 key:apply 寫成公鑰清單(#459)
+  bold "▶ authorized_keys = 公鑰清單 + local 檔"
+  check "init --apply 時就寫了:authorized_keys 有清單的第一把" \
+    "grep -qF \"\$(sed -n 's/^  - //p' $AUTH_LIST | head -n 1)\" ~/.ssh/authorized_keys"
+  check_authorized_keys "chezmoi apply --no-tty --force"
 
   bold "▶ 第二次 apply"
-  check "除了每次都跑的 authorized_keys,沒有腳本待跑" \
-    "[ \"\$(chezmoi status | grep -E '^.?R' | grep -v zz-root-skipped-summary)\" = \"\$(chezmoi status | grep -E '^.?R.*authorized-keys-from-github')\" ]"
+  check "除了每次都跑的 zz-root-skipped-summary,沒有腳本待跑" \
+    "[ -z \"\$(chezmoi status | grep -E '^.?R' | grep -v zz-root-skipped-summary)\" ]"
   check "換 shell 腳本已記為跑過、第二次不會再跑" \
     "chezmoi state dump --format json | jq -e '[.scriptState[].name] | index(\".chezmoiscripts/set-default-shell.sh\")' && ! chezmoi status | grep -q set-default-shell"
   check "第二次 apply exit 0、pkg 沒被呼叫" \
     "before=\$(grep -c '^Commandline:' $APT_LOG); chezmoi apply --no-tty && [ \"\$(grep -c '^Commandline:' $APT_LOG)\" = \"\$before\" ]"
-  # 每次都跑的 authorized_keys 腳本永遠算沒對齊,verify 只看檔案(同 macos.yml);待跑的腳本上面 status 那項看過
+  # 每次都跑的 run_after_ 腳本永遠算沒對齊,verify 只看檔案(同 macos.yml);待跑的腳本上面 status 那項看過
   check "chezmoi verify 通過(不看腳本)" "chezmoi verify --exclude scripts"
 
   # 跟 Linux 一樣用 tools 加減工具(#274)。勾 pkg 裝得起來的(gh、node、uv、wakatime、codex、cloudflared、snapclient),
@@ -1481,7 +1474,7 @@ noroot_slim_checks() {
   check_ssh_client
   # 精簡只放 shell 體驗(#273):沒有 tailscale,也就沒有 userspace 的 ProxyCommand
   check "精簡沒裝 tailscale、略過彙整沒有它、ssh config 沒有 ProxyCommand" \
-    "[ ! -e ~/.local/bin/tailscale ] && ! sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log | grep -qF -- '- tailscale:' && ! ssh -G company-ec2 | grep -qi '^proxycommand'"
+    "[ ! -e ~/.local/bin/tailscale ] && ! sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log | grep -qF -- '- tailscale:' && ! grep -qi ProxyCommand ~/.ssh/config"
 
   bold "▶ 精簡:第二次 apply"
   step "放時間標記(之後看 zsh-bin 有沒有重裝)" "touch ~/.e2e-marker2"
@@ -1515,15 +1508,16 @@ noroot_tailscale_checks() {
     "s=\$(sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log) && grep -q 'tailscaled.sock up' <<<\"\$s\" && grep -q 'enable-linger' <<<\"\$s\" && grep -q 'nc %h %p' <<<\"\$s\" && ! grep -qE 'pkgs.tailscale.com|--tun=userspace-networking' <<<\"\$s\""
   check "userspace tailscale 裝到 ~/.local/bin、tailscale version 能跑、建好 ~/.local/state/tailscale" \
     "[ -x ~/.local/bin/tailscale ] && [ -x ~/.local/bin/tailscaled ] && ~/.local/bin/tailscale version && [ -d ~/.local/state/tailscale ]"
-  # 勾了 tailscale、沒有 root、系統 tailscaled 沒在跑 = userspace:走 tailnet 的 Host 都帶 ProxyCommand(#301)
-  check "ssh config:tailnet 主機都經 userspace tailscale 的 ProxyCommand" \
-    "for h in henry-laptop henry-desktop tablet lianghua pos2-dev nettop company-ec2; do ssh -G \$h | grep -qE \"^proxycommand \$HOME/.local/bin/tailscale --socket=\$HOME/.local/state/tailscale/tailscaled.sock nc \" || { echo \"\$h 沒有 ProxyCommand\"; exit 1; }; done"
-  check "ssh config:其他 Host 沒有 ProxyCommand(company-ec2-public、github.com)" \
-    "! ssh -G company-ec2-public | grep -qi '^proxycommand' && ! ssh -G github.com | grep -qi '^proxycommand'"
+  # 勾了 tailscale、沒有 root、系統 tailscaled 沒在跑 = userspace:HostName 是 .ts.net 的都帶 ProxyCommand(#301)。
+  # Host 段在加密檔(#457),e2e 沒有 age key,直接拿 .ts.net 的名稱看
+  check "ssh config:tailnet 主機經 userspace tailscale 的 ProxyCommand" \
+    "ssh -G e2e.tailfixture.ts.net | grep -qE \"^proxycommand \$HOME/.local/bin/tailscale --socket=\$HOME/.local/state/tailscale/tailscaled.sock nc \""
+  check "ssh config:其他主機沒有 ProxyCommand(公網 IP、github.com)" \
+    "! ssh -G 192.0.2.10 | grep -qi '^proxycommand' && ! ssh -G github.com | grep -qi '^proxycommand'"
   # WSL 的 Host 是跳板上的 127.0.0.1:只有 ProxyJump 那台 Windows 經 tailscaled,它自己不套 ProxyCommand(#397)。
-  # 不用 localhost:mirrored 不支援 ::1(#396)
-  check "ssh config:WSL Host 是 127.0.0.1、沒有 ProxyCommand、經 ProxyJump 跳到那台 Windows" \
-    "for h in henry-desktop henry-laptop; do g=\$(ssh -G \$h-wsl) && ! grep -qi '^proxycommand' <<<\"\$g\" && grep -qx \"proxyjump \$h\" <<<\"\$g\" && grep -qx 'hostname 127.0.0.1' <<<\"\$g\" || { echo \"\$h-wsl 不對\"; exit 1; }; done"
+  # 不用 localhost:mirrored 不支援 ::1(#396)。ProxyJump 寫在加密檔,這裡只看通用的 Host *-wsl
+  check "ssh config:WSL Host 是 127.0.0.1、沒有 ProxyCommand" \
+    "g=\$(ssh -G e2e-wsl) && ! grep -qi '^proxycommand' <<<\"\$g\" && grep -qx 'hostname 127.0.0.1' <<<\"\$g\""
   step "放時間標記(之後看 tailscale 有沒有重新下載)" "touch ~/.e2e-marker-ts"
   check "再 apply 一次 exit 0" "chezmoi apply --no-tty"
   check "再 apply 沒有重新下載 tailscale" \

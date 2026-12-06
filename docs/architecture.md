@@ -46,10 +46,12 @@ docs/                           文件（見 README 的文件索引）
 
 ## fork 前要改什麼
 
-- [ ] GitHub 帳號：改 [`home/.chezmoidata/github.yaml`](../home/.chezmoidata/github.yaml) 的 `githubUser`。agent-config 的 remote、`authorized_keys` 抓誰的公鑰都讀它
+- [ ] GitHub 帳號：改 [`home/.chezmoidata/github.yaml`](../home/.chezmoidata/github.yaml) 的 `githubUser`。agent-config 的 remote 讀它
+- [ ] 公鑰清單：[`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml) 是原作者的裝置，換成自己的。勾了 openssh-server 的 Linux、WSL 和原生 Termux，`~/.ssh/authorized_keys` 會被換成這份清單加那台的 `~/.ssh/authorized_keys.local`
 - [ ] 安裝指令 `chezmoi init --apply henry5720` 裡的帳號要自己改：這行在 chezmoi 拉 repo 之前就要打，讀不到上一項的 data 檔
 - [ ] AI provider、model 與 agent 規則（`home/dot_codex/`、`home/dot_config/opencode/`、`home/private_dot_pi/`、agent-config）
-- [ ] ssh config 裡的 Tailscale 主機與平板
+- [ ] ssh config 的 Host 段：加密的 Host 檔 `home/.ssh-hosts.age` 是原作者的，刪掉，或用自己的 age key 產一份新的。`chezmoi init` 時 age key 留空，ssh config 就只有通用設定
+- [ ] ssh config 明文樣板裡的 `Host *-wsl`（[`home/private_dot_ssh/private_config.tmpl`](../home/private_dot_ssh/private_config.tmpl)）：`User` 和 `IdentityFile` 的 key 檔名是原作者的，改成自己的
 - [ ] 已有設定的機器先備份；不要未檢查就部署別人的個人 dotfiles
 - [ ] 憑證不進 git，`chezmoi init` 時才問、存在 `~/.config/chezmoi/chezmoi.toml`；不信任或共用的機器不要填真實憑證
 

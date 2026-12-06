@@ -22,5 +22,4 @@ curl -sH "Authorization: Bearer Oracle" \
 
 ## 拿掉的 Host
 
-- **oracle-2**（`129.159.185.160`）：在 tenancy B，是 2026-07-20 前的舊 hermes micro（Console 上叫 `instance-20260709-1122`）。
-  不是我的，別終止它。
+- tenancy B 那台舊 hermes micro（2026-07-20 前用的）：不是我的，別終止它。

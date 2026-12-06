@@ -43,6 +43,7 @@ windows-mcp      讓 agent 操作 Windows 桌面(截圖、點擊、打字)的 MC
     machineUse = "custom"
     tools = ["herdr"]
     toolsSchema = 3
+    ageKeyAsked = true
 
     # 個人 Codex 使用的非秘密模型資料。
     [data.aiPersonal]
@@ -64,7 +65,6 @@ winget:
 
 
 ## 渲染成空的腳本
-.chezmoiscripts/run_after_authorized-keys-from-github.sh.tmpl
 .chezmoiscripts/run_before_00-check-home-owner.sh.tmpl
 .chezmoiscripts/run_once_after_remove-chezmoi-mcp.py.tmpl
 .chezmoiscripts/run_once_after_set-default-shell.sh.tmpl

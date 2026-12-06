@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -22,9 +23,11 @@ USE_PROMPT = "用途：按一個字母（full 完整／minimal 精簡：只要 s
 # 精簡的預設組合(#273,獨立的期望值):只放 shell 體驗
 LEAN = ["zsh", "starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch"]
 TOOLS_PROMPT = "選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）"
+AGE_PROMPT = "age key（AGE-SECRET-KEY-…，可留空）"
 SECRETS = ["--promptString", "git user.name=e2e", "--promptString", "git user.email=e2e@example.com",
            "--promptString", "code-server 密碼=x", "--promptString", "codex-lb API key=x",
-           "--promptString", "Context7 API key（可留空）=", "--promptString", "Graphify API key（可留空）=", "--promptString", "Discord bot token，給 discord MCP（可留空）=", "--promptString", "WakaTime API key（可留空）="]
+           "--promptString", "Context7 API key（可留空）=", "--promptString", "Graphify API key（可留空）=", "--promptString", "Discord bot token，給 discord MCP（可留空）=", "--promptString", "WakaTime API key（可留空）=",
+           "--promptString", f"{AGE_PROMPT}="]
 
 WSL = {"chezmoi": {"kernel": {"osrelease": "5.15.167.4-microsoft-standard-WSL2"}}}
 ARM = {"chezmoi": {"arch": "arm64"}}
@@ -81,6 +84,16 @@ class ToolStatusTest(unittest.TestCase):
             flags += ["--promptMultichoice", f"{TOOLS_PROMPT}={'/'.join(picked)}"]
         template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
         return self.chezmoi(env, "execute-template", "--init", *flags, stdin=template, check=check)
+
+    def init_age(self, key, data=None, check=True, env=None, path_prepend=None):
+        """全新機器跑 config 樣板,age key 提示回答 key(其他提示同 init)。"""
+        pairs = [SECRETS[i:i + 2] for i in range(0, len(SECRETS), 2)]
+        flags = [f for p in pairs if not p[1].startswith(f"{AGE_PROMPT}=") for f in p]
+        flags += ["--promptString", f"{AGE_PROMPT}={key}"]
+        flags += ["--promptChoice", f"{USE_PROMPT}=m"]
+        template = (self.source / CONFIG_TEMPLATE).read_text(encoding="utf-8")
+        return self.chezmoi(env or {}, "execute-template", "--init", *flags, data=data, stdin=template, check=check,
+                            path_prepend=path_prepend)
 
     def render(self, env, path, tools):
         template = (self.source / path).read_text(encoding="utf-8")
@@ -768,90 +781,78 @@ exec "$cmd" "$@"
         self.assertIn("    HostName 127.0.0.1", block)
 
     # ===============================================================
-    # authorized_keys(#402):從 github.com/<githubUser>.keys 抓公鑰,只加不刪
+    # authorized_keys(#459):repo 的公鑰清單 + 那台的 authorized_keys.local,其他行拿掉
     # ===============================================================
-    AUTH_KEYS = f"{SCRIPTS}/run_after_authorized-keys-from-github.sh.tmpl"
-    KEY_A = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    KEY_B = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb="
+    # 清單裡應該有的(#454 留言的三台,獨立的期望值)
+    LISTED = ["company-ec2", "desktop", "laptop"]
 
-    def run_auth_keys(self, body=None, fail=False, env=None, data=None):
-        """跑渲染出來的腳本,curl 是假的:回 body,或 fail=True 時像連不到一樣 exit 6。回傳 (run, curl 收到的參數)。"""
-        text = self.chezmoi(env or WSL, "execute-template", data={"tools": ["openssh-server"], **(data or {})},
-                            stdin=(self.source / self.AUTH_KEYS).read_text(encoding="utf-8")).stdout
-        self.assert_sh(text)
-        bindir = self.dir / "bin"
-        bindir.mkdir(exist_ok=True)
-        (self.dir / "keys").write_text(body or "", encoding="utf-8")
-        log = self.dir / "curl.log"
-        (bindir / "curl").write_text(
-            f'#!/bin/sh\necho "$*" >> {log}\n' + ("exit 6\n" if fail else f"cat {self.dir / 'keys'}\n"),
-            encoding="utf-8")
-        (bindir / "curl").chmod(0o755)
-        path = self.dir / "s.sh"
-        path.write_text(text, encoding="utf-8")
-        run = subprocess.run(["sh", str(path)], env={"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(self.dir)},
-                             capture_output=True, text=True)
-        return run, log.read_text(encoding="utf-8") if log.exists() else ""
-
-    def auth_lines(self):
-        return (self.dir / ".ssh/authorized_keys").read_text(encoding="utf-8").splitlines()
+    def apply_auth_keys(self, env=None, data=None):
+        """只 apply ~/.ssh/authorized_keys 到暫存家目錄(self.dir/home)。回傳 (run, 部署出來的行)。"""
+        home = self.dir / "home"
+        home.mkdir(exist_ok=True)
+        run = self.chezmoi(env or WSL, "--destination", str(home), "apply", "--force", "--recursive=false",
+                           str(home / ".ssh"), str(home / ".ssh/authorized_keys"),
+                           data={"tools": ["openssh-server"], "chezmoi": {"homeDir": str(home)}, **(data or {})},
+                           check=False)
+        auth = home / ".ssh/authorized_keys"
+        return run, auth.read_text(encoding="utf-8").splitlines() if auth.exists() else None
 
     def test_authorized_keys_only_with_openssh_server_or_native_termux(self):
-        for name, env, tools in (("wsl", WSL, ["openssh-server"]), ("ubuntu", {}, ["openssh-server"]),
-                                 ("android", ANDROID, []), ("android-vim", ANDROID, ["vim"])):
+        for name, env, tools, ignored in (
+                ("wsl", WSL, ["openssh-server"], False), ("ubuntu", {}, ["openssh-server"], False),
+                ("android", ANDROID, [], False), ("android-vim", ANDROID, ["vim"], False),
+                ("wsl unticked", WSL, ["vim"], True), ("ubuntu unticked", {}, [], True),
+                ("fedora", FEDORA, ["openssh-server"], True), ("mac", MAC, ["openssh-server"], True),
+                ("proot", PROOT, ["openssh-server"], True),
+                ("windows", {"chezmoi": {"os": "windows", "kernel": {"osrelease": ""}}}, ["openssh-server"], True)):
             with self.subTest(env=name):
-                self.assertIn("github.com", self.render(env, self.AUTH_KEYS, tools))
-        for name, env, tools in (("wsl", WSL, ["vim"]), ("ubuntu", {}, []), ("fedora", FEDORA, ["openssh-server"]),
-                                 ("mac", MAC, ["openssh-server"]), ("proot", PROOT, ["openssh-server"]),
-                                 ("windows", {"chezmoi": {"os": "windows", "kernel": {"osrelease": ""}}},
-                                  ["openssh-server"])):
-            with self.subTest(env=name):
-                self.assertEqual(self.render(env, self.AUTH_KEYS, tools).strip(), "")
+                lines = {l.strip() for l in self.render(env, "home/.chezmoiignore", tools).splitlines()}
+                # Windows 是白名單:沒有 ! 放行就是排除
+                listed = ".ssh/authorized_keys" in lines or ("*/*" in lines and "!.ssh/authorized_keys" not in lines)
+                self.assertEqual(listed, ignored)
 
-    def test_authorized_keys_adds_github_keys_once_with_strict_modes(self):
-        body = f"{self.KEY_A}\n{self.KEY_B}\n"
-        for _ in range(2):   # 每次 apply 都跑:第二次不重複加
-            run, curl = self.run_auth_keys(body)
-            self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("https://github.com/henry5720.keys", curl)
-        self.assertEqual(self.auth_lines(), [self.KEY_A, self.KEY_B])
-        self.assertEqual((self.dir / ".ssh").stat().st_mode & 0o777, 0o700)
-        self.assertEqual((self.dir / ".ssh/authorized_keys").stat().st_mode & 0o777, 0o600)
-        self.assertIn("已加入 github.com/henry5720 的公鑰", run.stdout)
-        self.assertIn("這些 key 可以登入這台", run.stdout)
-
-    def test_authorized_keys_keeps_hand_added_and_matches_key_body_only(self):
-        ssh = self.dir / ".ssh"
-        ssh.mkdir(mode=0o755)
-        manual = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm desktop-windows"
-        # 手動加的 key、同一把 KEY_A 但註解不同;最後一行沒換行
-        (ssh / "authorized_keys").write_text(f"{manual}\n{self.KEY_A} old-comment", encoding="utf-8")
+    def test_authorized_keys_is_list_plus_local_and_drops_other_lines(self):
+        ssh = self.dir / "home/.ssh"
+        ssh.mkdir(parents=True, mode=0o755)
+        local = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm shared-old"
+        (ssh / "authorized_keys").write_text("ssh-rsa AAAAB3stale github-company-key\n", encoding="utf-8")
         (ssh / "authorized_keys").chmod(0o644)
-        run, _ = self.run_auth_keys(f"{self.KEY_A}\n{self.KEY_B}\n")
+        (ssh / "authorized_keys.local").write_text(local, encoding="utf-8")   # 最後一行沒換行也要接得上
+        run, lines = self.apply_auth_keys()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(self.auth_lines(), [manual, f"{self.KEY_A} old-comment", self.KEY_B])
+        self.assertEqual([l.split()[-1] for l in lines], [*self.LISTED, "shared-old"])
+        self.assertEqual(lines[-1], local)
+        self.assertNotIn("github-company-key", "\n".join(lines))
         self.assertEqual((ssh / "authorized_keys").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(ssh.stat().st_mode & 0o777, 0o700)
 
-    def test_authorized_keys_offline_or_bad_response_warns_and_writes_nothing(self):
-        cases = (("連不到", None, True), ("空清單", "", False),
-                 ("HTML 錯誤頁", "<!DOCTYPE html>\n<html><body>Unicorn!</body></html>\n", False),
-                 ("混一行不是公鑰", f"{self.KEY_A}\nNot Found\n", False))
-        for name, body, fail in cases:
+    def test_authorized_keys_without_local_is_just_the_list(self):
+        run, lines = self.apply_auth_keys()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual([l.split()[-1] for l in lines], self.LISTED)
+        for line in lines:
+            self.assertRegex(line, r"^ssh-ed25519 AAAA[A-Za-z0-9+/]+=* \S+$")
+
+    def test_authorized_keys_line_removed_from_list_disappears(self):
+        run, lines = self.apply_auth_keys()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        run, after = self.apply_auth_keys(data={"authorizedKeys": lines[1:]})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(after, lines[1:])
+
+    def test_authorized_keys_empty_or_garbage_list_fails_and_keeps_file(self):
+        ssh = self.dir / "home/.ssh"
+        ssh.mkdir(parents=True)
+        (ssh / "authorized_keys").write_text("existing\n", encoding="utf-8")
+        for name, keys in (("空清單", []), ("混一行不是公鑰", ["<html>Not Found</html>"])):
             with self.subTest(case=name):
-                ssh = self.dir / ".ssh"
-                ssh.mkdir(mode=0o700, exist_ok=True)
-                (ssh / "authorized_keys").write_text("existing\n", encoding="utf-8")
-                run, _ = self.run_auth_keys(body, fail=fail)
-                self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertIn("警告", run.stdout + run.stderr)
-                self.assertNotIn("已加入", run.stdout)
-                self.assertEqual(self.auth_lines(), ["existing"])
+                run, lines = self.apply_auth_keys(data={"authorizedKeys": keys})
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(lines, ["existing"])
 
     def test_github_user_comes_from_chezmoidata(self):
-        # 帳號只放 .chezmoidata 一處:authorized_keys 的來源與 agent-config 的 remote(sh、ps1)都跟著換
+        # 帳號只放 .chezmoidata 一處:agent-config 的 remote(sh、ps1)跟著換
         data = {"githubUser": "someone"}
-        _, curl = self.run_auth_keys(self.KEY_A, data=data)
-        self.assertIn("https://github.com/someone.keys", curl)
         for script, env in (("run_onchange_after_install-agent-config.sh.tmpl", {}),
                             ("run_onchange_after_install-agent-config.ps1.tmpl",
                              {"chezmoi": {"os": "windows", "kernel": {"osrelease": ""}}})):
@@ -1000,6 +1001,80 @@ case "$1" in install) exit {install_rc};; prune) exit {prune_rc};; esac
         self.assertNotIn("pipx", code)
         self.assertNotIn("edge-tts", code)
 
+
+    # ===============================================================
+    # age key:init 時貼,可以留空(#455)
+    # ===============================================================
+    def new_age_key(self):
+        """臨時 age key(chezmoi 內建的 age,不用外部 age 指令):回傳 (私鑰, 公鑰)。"""
+        out = subprocess.run(["chezmoi", "age-keygen"], capture_output=True, text=True, check=True).stdout
+        return (re.search(r"^AGE-SECRET-KEY-\S+$", out, re.M).group(0),
+                re.search(r"^# public key: (\S+)$", out, re.M).group(1))
+
+    def test_age_key_left_empty_writes_no_key_and_no_identity(self):
+        cfg = self.init_age("").stdout
+        self.assertFalse((self.dir / "key.txt").exists())
+        parsed = tomllib.loads(cfg)
+        self.assertNotIn("encryption", parsed)
+        self.assertNotIn("age", parsed)
+        # 記成問過:之後 init 不再問
+        self.assertIs(parsed["data"]["ageKeyAsked"], True)
+
+    def test_age_key_pasted_writes_600_key_and_sets_identity(self):
+        key, public = self.new_age_key()
+        cfg = self.init_age(f" {key} ").stdout
+        key_file = self.dir / "key.txt"
+        self.assertEqual(key_file.read_text(), key + "\n")
+        self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
+        parsed = tomllib.loads(cfg)
+        self.assertEqual(parsed["encryption"], "age")
+        self.assertEqual(parsed["age"], {"identity": str(key_file), "recipient": public})
+        # 這份 config 加密、解密都能用(內建 age)
+        (self.dir / "out.toml").write_text(cfg, encoding="utf-8")
+        cz = ["chezmoi", "--config", str(self.dir / "out.toml")]
+        enc = subprocess.run([*cz, "encrypt"], input="Host fixture\n", capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("fixture", enc)
+        self.assertEqual(subprocess.run([*cz, "decrypt"], input=enc, capture_output=True, text=True,
+                                        check=True).stdout, "Host fixture\n")
+
+    def test_age_key_not_a_key_warns_and_asks_again(self):
+        r = self.init_age("not-a-key")
+        self.assertIn("AGE-SECRET-KEY-", r.stderr)
+        self.assertFalse((self.dir / "key.txt").exists())
+        parsed = tomllib.loads(r.stdout)
+        self.assertNotIn("age", parsed)
+        self.assertNotIn("ageKeyAsked", parsed["data"])
+
+    def test_age_key_not_asked_again_after_left_empty(self):
+        key, _ = self.new_age_key()
+        cfg = self.init_age(key, data={"ageKeyAsked": True}).stdout
+        self.assertFalse((self.dir / "key.txt").exists())
+        self.assertNotIn("age", tomllib.loads(cfg))
+
+    def test_age_key_on_windows_creates_parent_of_backslash_path_and_restricts_acl(self):
+        """Linux 上跑不了 PowerShell:放一個假的 powershell 記下參數,檢查要它執行的指令。"""
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "powershell"
+        fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.dir}/ps-args"\n')
+        fake.chmod(0o755)
+        key, _ = self.new_age_key()
+        windows = {"chezmoi": {"os": "windows", "kernel": {"osrelease": ""},
+                               "configFile": "C:\\Users\\u\\.config\\chezmoi\\chezmoi.toml"}}
+        self.init_age(key, env=windows, path_prepend=bin_dir)
+        cmd = (self.dir / "ps-args").read_text().splitlines()[-1]
+        self.assertIn("New-Item -ItemType Directory -Force -Path 'C:\\Users\\u\\.config\\chezmoi'", cmd)
+        # 權限只給目前使用者(Windows 沒有 600):先關掉繼承、只留本人,才寫入 key
+        acl = cmd.index("icacls")
+        self.assertIn("/inheritance:r", cmd[acl:])
+        self.assertIn("/grant:r", cmd[acl:])
+        self.assertLess(acl, cmd.index(key))
+
+    def test_age_key_file_added_later_sets_identity_without_asking(self):
+        key, public = self.new_age_key()
+        (self.dir / "key.txt").write_text(key + "\n")
+        cfg = tomllib.loads(self.init_age("", data={"ageKeyAsked": True}).stdout)
+        self.assertEqual(cfg["age"]["recipient"], public)
 
 if __name__ == "__main__":
     unittest.main()

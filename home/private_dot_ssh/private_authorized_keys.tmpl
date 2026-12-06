@@ -1,0 +1,11 @@
+{{- /* repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)+ 這台的 ~/.ssh/authorized_keys.local(沒有就當空的),
+       其他行下次 apply 拿掉(#459)。部署條件在 .chezmoiignore。chezmoi 是先寫暫存檔再換掉,寫一半斷掉也不會留下半份。
+       清單空的或有一行不像公鑰就讓 apply 失敗、檔案不動,不寫出一份誰都登不進來的 authorized_keys。 */ -}}
+{{- if not .authorizedKeys }}{{ fail "authorized-keys.yaml 的 authorizedKeys 是空的,不寫 authorized_keys" }}{{ end -}}
+{{- range .authorizedKeys }}
+{{- if not (regexMatch "^[a-z0-9@.-]+ AAAA[A-Za-z0-9+/]+=*( .*)?$" .) }}{{ fail (printf "authorized-keys.yaml 這行不像公鑰:%s" .) }}{{ end -}}
+{{ . }}
+{{ end -}}
+{{- $local := joinPath .chezmoi.homeDir ".ssh/authorized_keys.local" -}}
+{{- if stat $local }}{{ include $local | trimSuffix "\n" }}
+{{ end -}}
