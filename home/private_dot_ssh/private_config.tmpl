@@ -26,7 +26,7 @@ Include ~/.ssh/config.local
 {{ include ".ssh-hosts.age" | decrypt | trim }}
 {{ end }}
 # ===============================================================
-# 1. 個人電腦的 WSL
+# 4. 個人電腦的 WSL
 # ===============================================================
 # 加密檔裡的 <名稱>-wsl 只寫 ProxyJump(那台 Windows)與 HostKeyAlias,其他在這裡:本人的機器 → 個人 key。
 # Port 跟 WSL 那台 sshd 聽的同一個值(.chezmoidata/openssh-server.yaml)。
@@ -40,7 +40,7 @@ Host *-wsl
 {{- if includeTemplate "tailscale-userspace" . }}
 
 # ===============================================================
-# 2. 沒有 root:tailnet 主機經 userspace tailscale
+# 5. 沒有 root:tailnet 主機經 userspace tailscale
 # ===============================================================
 # userspace tailscale 沒有網卡,連線和解析都經 tailscaled(見 .chezmoitemplates/tailscale-userspace)。
 # 不列主機名稱(名稱在加密檔):Match host 比對的是上面 Host 段給的 HostName,.ts.net 結尾就是 tailnet 主機。
