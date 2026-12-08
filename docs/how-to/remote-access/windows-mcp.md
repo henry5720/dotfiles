@@ -13,7 +13,7 @@
    沒裝 dotfiles 的照 [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP) 的 README 裝。那台要能 ssh 進去、有登入桌面。
 2. **先接受 host key**：新機器，或 ssh config 的 HostName 剛改成全名時，先手動跑一次 `ssh <host> true`，回答 `yes`。
    `remote-access` 用 `BatchMode=yes` 連，不會問 host key，known_hosts 裡沒有這個名字就直接 `Host key verification failed`。
-3. **agent 這台產生 key**：`remote-access key init`，再開新的 session（`~/.zshenv` 從 `~/.config/windows-mcp/auth.env` 讀 key）。
+3. **agent 這台產生 key**：`remote-access key init`。CLI 和 MCP 每次從 `~/.config/windows-mcp/auth.env` 讀 key，不用重開 session。
 
 ## 常用指令
 
@@ -25,7 +25,7 @@
 | 看這台接過哪幾台、驗證過沒（連不上、沒在跑也列） | `remote-access ps` |
 | 查某一台，別台 agent 機器接的也查得到 | `remote-access ps windows-mcp <host>` |
 | 收掉那台 | `remote-access down windows-mcp <host>` |
-| 換 key（交過、懷疑外洩），已接上的機器一起換 | `remote-access key rotate`，再開新的 session |
+| 換 key（交過、懷疑外洩），已接上的機器一起換 | `remote-access key rotate`（不用重開 session） |
 
 接上之後在 session 裡打 `/mcp` 重連。
 
