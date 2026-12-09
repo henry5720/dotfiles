@@ -129,7 +129,11 @@ class McpHandoffTest(unittest.TestCase):
         existing = {"model": "drifted", "mcp": {"gh_grep": {"type": "remote", "url": "https://mcp.grep.app"}}}
         output = json.loads(self.run_modify(OPENCODE, json.dumps(existing)))
         self.assertEqual(output["mcp"], existing["mcp"])
-        self.assertEqual(output["model"], "codex-lb-gcp/gpt-6.1-sol")
+        company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
+        main = company["presets"][company["preset"]]["orchestrator"]["model"]
+        while not isinstance(main, str):  # model 可以是有序候補鏈,root model 取鏈頭
+            main = main[0]
+        self.assertEqual(output["model"], main)
 
     def test_opencode_models_follow_active_omo_preset(self):
         with tempfile.TemporaryDirectory() as d:

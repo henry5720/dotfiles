@@ -203,8 +203,16 @@ class WindowsDeployTest(unittest.TestCase):
         self.assertEqual(fresh["mcp"], {})
         self.assertEqual(fresh["plugins"], ["opencode-wakatime", "oh-my-opencode-slim"])
         self.assertEqual(fresh["providers"]["codex-lb-gcp"]["settings"]["apiKey"], "fixture")
-        self.assertEqual(fresh["model"], "codex-lb-gcp/gpt-6.1-sol")
-        self.assertEqual(fresh["agents"]["title"]["model"], "codex-lb-gcp/gpt-6-luna")
+        company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
+
+        def head(model):  # model 可以是有序候補鏈,OpenCode 的 model 只收鏈頭
+            while not isinstance(model, str):
+                model = model[0]
+            return model
+
+        preset = company["presets"][company["preset"]]
+        self.assertEqual(fresh["model"], head(preset["orchestrator"]["model"]))
+        self.assertEqual(fresh["agents"]["title"]["model"], head(preset["explorer"]["model"]))
         existing = json.dumps({"mcp": {"gh_grep": {"type": "remote", "url": "https://mcp.grep.app"}},
                                "model": "someone/else", "theme": "x"})
         kept = self.render_opencode_json(existing)
