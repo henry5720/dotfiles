@@ -9,17 +9,17 @@
     "teamsync": {
       "orchestrator": {
         "model": [
+          "codex-lb-gcp/gpt-6.2-astra",
           "codex-lb-gcp/gpt-6.2-sol",
-          "codex-lb-gcp/gpt-6.1-sol",
-          "codex-lb-gcp/gpt-6-sol"
+          "codex-lb-gcp/gpt-6.1-sol"
         ],
         "variant": "medium"
       },
       "oracle": {
         "model": [
+          "codex-lb-gcp/gpt-6.2-astra",
           "codex-lb-gcp/gpt-6.2-sol",
-          "codex-lb-gcp/gpt-6.1-sol",
-          "codex-lb-gcp/gpt-6-sol"
+          "codex-lb-gcp/gpt-6.1-sol"
         ],
         "variant": "high",
         "skills": [
@@ -28,9 +28,9 @@
       },
       "council": {
         "model": [
+          "codex-lb-gcp/gpt-6.2-astra",
           "codex-lb-gcp/gpt-6.2-sol",
-          "codex-lb-gcp/gpt-6.1-sol",
-          "codex-lb-gcp/gpt-6-sol"
+          "codex-lb-gcp/gpt-6.1-sol"
         ],
         "variant": "high"
       },
@@ -44,8 +44,8 @@
       },
       "designer": {
         "model": [
-          "codex-lb-gcp/gpt-6-luna",
           "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6-luna",
           "codex-lb-gcp/gpt-6-sol"
         ],
         "variant": "medium"
