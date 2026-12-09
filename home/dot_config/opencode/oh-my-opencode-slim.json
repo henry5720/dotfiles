@@ -2,33 +2,60 @@
   "$schema": "https://unpkg.com/oh-my-opencode-slim@latest/oh-my-opencode-slim.schema.json",
   "preset": "teamsync",
   "autoUpdate": true,
+  "fallback": {
+    "maxRetries": 3
+  },
   "presets": {
     "teamsync": {
       "orchestrator": {
-        "model": "codex-lb-gcp/gpt-6.1-sol",
+        "model": [
+          "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6.1-sol",
+          "codex-lb-gcp/gpt-6-sol"
+        ],
         "variant": "medium"
       },
       "oracle": {
-        "model": "codex-lb-gcp/gpt-6.1-sol",
+        "model": [
+          "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6.1-sol",
+          "codex-lb-gcp/gpt-6-sol"
+        ],
         "variant": "high",
         "skills": [
           "simplify"
         ]
       },
       "council": {
-        "model": "codex-lb-gcp/gpt-6.1-sol",
+        "model": [
+          "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6.1-sol",
+          "codex-lb-gcp/gpt-6-sol"
+        ],
         "variant": "high"
       },
       "explorer": {
-        "model": "codex-lb-gcp/gpt-6-luna",
+        "model": [
+          "codex-lb-gcp/gpt-6-luna",
+          "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6-sol"
+        ],
         "variant": "low"
       },
       "designer": {
-        "model": "codex-lb-gcp/gpt-6-luna",
+        "model": [
+          "codex-lb-gcp/gpt-6-luna",
+          "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6-sol"
+        ],
         "variant": "medium"
       },
       "fixer": {
-        "model": "codex-lb-gcp/gpt-6.1-sol",
+        "model": [
+          "codex-lb-gcp/gpt-6.2-sol",
+          "codex-lb-gcp/gpt-6.1-sol",
+          "codex-lb-gcp/gpt-6-sol"
+        ],
         "variant": "low"
       }
     }
@@ -38,15 +65,27 @@
     "presets": {
       "teamsync": {
         "terra": {
-          "model": "codex-lb-gcp/gpt-6-astra",
+          "model": [
+            "codex-lb-gcp/gpt-6.2-astra",
+            "codex-lb-gcp/gpt-6.1-sol",
+            "codex-lb-gcp/gpt-6-sol"
+          ],
           "variant": "high"
         },
         "sol": {
-          "model": "codex-lb-gcp/gpt-6.1-sol",
+          "model": [
+            "codex-lb-gcp/gpt-6.2-sol",
+            "codex-lb-gcp/gpt-6.1-sol",
+            "codex-lb-gcp/gpt-6-sol"
+          ],
           "variant": "high"
         },
         "luna": {
-          "model": "codex-lb-gcp/gpt-6-luna",
+          "model": [
+            "codex-lb-gcp/gpt-6-luna",
+            "codex-lb-gcp/gpt-6.2-sol",
+            "codex-lb-gcp/gpt-6-sol"
+          ],
           "variant": "high"
         }
       }
