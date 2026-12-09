@@ -105,8 +105,16 @@
         ]
       },
       "explorer": {
-        "model": "opencode-go/deepseek-v4.1-flash",
-        "variant": "high"
+        "model": [
+          {
+            "id": "opencode-go/deepseek-v4.1-flash",
+            "variant": "high"
+          },
+          {
+            "id": "opencode-go/gpt-6-luna",
+            "variant": "low"
+          }
+        ]
       },
       "designer": {
         "model": [
@@ -120,8 +128,16 @@
         ]
       },
       "fixer": {
-        "model": "opencode-go/deepseek-v4.1-flash",
-        "variant": "high"
+        "model": [
+          {
+            "id": "opencode-go/deepseek-v4.1-flash",
+            "variant": "high"
+          },
+          {
+            "id": "opencode-go/gpt-6-luna",
+            "variant": "medium"
+          }
+        ]
       },
       "observer": {
         "model": "opencode-go/mimo-v2.6-pro"

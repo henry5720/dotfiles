@@ -39,11 +39,28 @@ opencode-go 給的每個模型各自有「每 5 小時／每月」的請求上�
 | qwen3.8-max | 162 | 647 | $2/$6 | oracle |
 | gemini-4-argon | 142 | 566 | $4/$20 | designer 主模型 |
 | mimo-v2.6-pro | 3,260 | 13,000 | $0.435/$0.87 | designer 候補、observer |
-| deepseek-v4.1-flash | 43,300 | 86,700 | $0.15/$0.6 | explorer、fixer |
+| gpt-6-luna | 4,230 | 16,900 | $0.1/$0.5 | explorer、fixer 候補 |
+| deepseek-v4.1-flash | 43,300 | 86,700 | $0.15/$0.6 | explorer、fixer 主模型 |
+| claude-haiku-5-5 | 3,850 | 15,400 | $0.1/$0.5 | 備用（沒用上，單價最低） |
 
-量最多的是 deepseek-v4.1-flash、hy4-flash（121,000/月）、muse-spark contributor（90,600/月）；
+量最多的是 deepseek-v4.1-flash（86,700/月）、hy4-flash（121,000/月）、muse-spark contributor（90,600/月）、mimo-v2.6-flash（60,200/月）；
 量最少的是 kimi-k3（392/月）、gemini-4-argon（566/月）、qwen3.8-max（647/月）。
 要換模型前先看一次帳號頁面的表，這份文件裡的數字會過期。
+
+## 區域限制：有些模型叫不動
+
+OpenCode Go 的隱私設定（console 的 `settings/privacy#regions`）決定哪些模型能用：
+**歐美永遠開通**，Global 才會額外放行託管在其他地區的模型（不改 API 端點，也不保證資料落地）。
+
+2026-12-09 實測（`opencode run --standalone -m opencode-go/<id> "reply exactly: ok"`）：
+
+| 區域設定 | 被擋 | 擋的訊息 |
+|---|---|---|
+| 只開歐美 | `deepseek-v4.1-flash`、`deepseek-v4-pro`、`longcat-2.5` | `This OpenCode Go model is hosted outside Europe and the United States.` |
+| Global（2026-12-09 已改） | 無 | — |
+
+這是帳號層級的設定，不是機器的問題 —— 在哪台機器都一樣擋。
+**改回只開歐美會讓 explorer / fixer 的主模型死掉**，所以那兩個角色的候補鏈第一個是 gpt-6-luna（歐美可用的快模型）。
 
 ## 出處
 
@@ -77,9 +94,9 @@ opencode-go 給的每個模型各自有「每 5 小時／每月」的請求上�
 |---|---|---|---|
 | orchestrator | `opencode-go/minimax-m3` → `opencode-go/glm-5.3` | thinking → high | 符合：全才、量多單價低；glm-5.3 當額度用完的候補 |
 | oracle | `opencode-go/qwen3.8-max` | xhigh | 符合：留最強的給它；叫得少，647/月夠用 |
-| explorer | `opencode-go/deepseek-v4.1-flash` | high | 符合：快而便宜，量最多 |
+| explorer | `opencode-go/deepseek-v4.1-flash` → `opencode-go/gpt-6-luna` | high → low | 符合：上游 opencode-go preset 就是 deepseek-v4.1-flash(high)；量最大（86,700/月） |
 | designer | `opencode-go/gemini-4-argon` → `opencode-go/mimo-v2.6-pro` | medium → — | 符合：gemini 的 UI 判斷力；額度只有 566/月，候補給量大的 |
-| fixer | `opencode-go/deepseek-v4.1-flash` | high | 符合 |
+| fixer | `opencode-go/deepseek-v4.1-flash` → `opencode-go/gpt-6-luna` | high → medium | 符合：同上游；gpt-6-luna 是歐美可用的同等價位快模型 |
 | council | 沒設定 → 實際沿用 orchestrator 的 `minimax-m3`（無變體） | — | 偏離：共識整合不該跟主模型同型 |
 | councillor-terra／sol／luna | `codex-lb-gcp/gpt-6.2-astra`／`gpt-6.2-sol`／`gpt-6-luna` | high | 席次是全域設定，兩個 preset 共用，所以混用公司 gateway |
 | observer | `opencode-go/mimo-v2.6-pro` | — | 有配但預設不啟用（`disabled_agents` 預設含 observer） |
@@ -90,19 +107,24 @@ opencode-go 給的每個模型各自有「每 5 小時／每月」的請求上�
 
 ### 為什麼上次會壞
 
-上游那份 opencode-go preset 還寫著 `designer: opencode-go/kimi-k2.7-code`、`observer: opencode-go/mimo-v2.5`，
-這兩個 ID 已經不在 opencode-go 目錄裡（2026-12-09 用 `opencode models` 實測）。
-上游 preset 會跟著目錄一起過期，所以不能照抄，要照判準自己配，再用候補鏈扛住換血。
+兩個原因疊在一起：
+
+1. **ID 下架**：上游那份 opencode-go preset 還寫著 `designer: opencode-go/kimi-k2.7-code`、`observer: opencode-go/mimo-v2.5`，
+   這兩個 ID 已經不在 opencode-go 目錄裡（2026-12-09 用 `opencode models` 實測）。
+2. **區域擋**：上游的 explorer / fixer 用 `deepseek-v4.1-flash`，在只開歐美的區域設定下完全叫不動（見〈區域限制〉）。
+
+上游 preset 會跟著目錄與方案一起變，所以不能照抄，要照判準自己配，再用候補鏈扛住換血與擋。
 
 ## 檢查清單
 
 1. `opencode models` 看要用的 ID 還在不在。目錄會換血，這是過期最常見的原因。
-2. 看帳號頁面的 Usage limits：這個角色的呼叫量配得動嗎？orchestrator 尤其要看。
-3. 變體名稱跟著模型走：`minimax-m3` 只有 none／thinking、`glm-5.3` 只有 low／high／max、`kimi-k3` 只有 max。
-4. 改的是 repo 那份；改完 `chezmoi apply` 才會到家目錄。
-5. 看生效值：`opencode debug agents --standalone`。**不加 `--standalone` 會讀到背景服務的舊設定**。
-6. `oh-my-opencode-slim doctor` 看 preset 有沒有被認到、有沒有警告。
-7. 花錢的檢查：oracle 與 council 用最貴的、explorer 與 fixer 用最便宜的。
+2. `opencode run --standalone -m opencode-go/<id> "reply exactly: ok"` 實測一次。目錄裡有 ≠ 叫得動（區域擋）。
+3. 看帳號頁面的 Usage limits：這個角色的呼叫量配得動嗎？orchestrator 尤其要看。
+4. 變體名稱跟著模型走：`minimax-m3` 只有 none／thinking、`glm-5.3` 只有 low／high／max、`kimi-k3` 只有 max。
+5. 改的是 repo 那份；改完 `chezmoi apply` 才會到家目錄。
+6. 看生效值：`opencode debug agents --standalone`。**不加 `--standalone` 會讀到背景服務的舊設定**。
+7. `oh-my-opencode-slim doctor` 看 preset 有沒有被認到、有沒有警告。
+8. 花錢的檢查：oracle 與 council 用最貴的、explorer 與 fixer 用最便宜的。
 
 ## 坑
 
