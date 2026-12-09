@@ -1,14 +1,19 @@
 {{- /* ~/.config/opencode/opencode.json 兩方共用:provider、agent、plugin 這些由這個 repo 管,
-       `mcp` 由 skillshare 管(清單在 agent-config 的 mcp.yaml,`skillshare sync mcp -g` 寫進來)。
-       整份部署的話每次 apply 都會把 skillshare 寫的 MCP 蓋掉,所以用 modify_:
-       整個照 repo 的版本(.chezmoitemplates/opencode-json)輸出,只有 `mcp` 換回現有檔案裡的那一段。
+       `mcp` 由 skillshare 管(清單在 agent-config 的 mcp.yaml,`skillshare sync mcp -g` 寫進來),
+       `plugins` 裡 skillshare 裝的 file:// entry 同理,整份部署會把它蓋掉,所以用 modify_:
+       整個照 repo 的版本(.chezmoitemplates/opencode-json)輸出,`mcp`、`plugins` 換回現有檔案裡的那兩段。
+       內層的 `set` 回傳整個 dict,當 action 直接用會把 Go map 傾印印進輸出(`-` 只 trim 空白、
+       不抑制輸出),要接進丟棄變數($_ :=),不然 opencode.json 開頭會黏一段 map[...] 變非法 JSON。
 
        渲染成 modify-template(chezmoi 拿現有檔案當 .chezmoi.stdin 再跑一次),所有平台同一份
        (#318 先用在 Windows,#204 起 Linux、macOS、Termux 也用,不再靠 sh + jq)。輸出經 toPrettyJson,key 照字母排。
        repo 的版本先在這一輪渲染好,用 JSON 字串字面值放進下一輪(JSON 的跳脫是 Go 字串字面值的子集)。 */ -}}
 {{ "{{-" }} /* chezmoi:modify-template */ {{ "-}}" }}
 {{ "{{-" }} $repo := fromJson {{ includeTemplate "opencode-json" . | toJson }} {{ "-}}" }}
-{{ "{{-" }} $mcp := dict {{ "-}}" }}
-{{ "{{-" }} if trim .chezmoi.stdin {{ "}}{{" }} $mcp = get (fromJson .chezmoi.stdin) "mcp" | default dict {{ "}}{{" }} end {{ "-}}" }}
+{{ "{{-" }} $existing := dict {{ "-}}" }}
+{{ "{{-" }} if trim .chezmoi.stdin {{ "}}{{" }} $existing = fromJson .chezmoi.stdin {{ "}}{{" }} end {{ "-}}" }}
+{{ "{{-" }} $mcp := get $existing "mcp" | default dict {{ "-}}" }}
+{{ "{{-" }} $plugins := get $existing "plugins" | default (get $repo "plugins") {{ "-}}" }}
+{{ "{{-" }} $_ := set $repo "plugins" $plugins {{ "-}}" }}
 {{ "{{" }} set $repo "mcp" $mcp | toPrettyJson "  " {{ "}}" }}
 {{- /* 上一行的換行不輸出:toPrettyJson 自己以換行結尾 */ -}}
