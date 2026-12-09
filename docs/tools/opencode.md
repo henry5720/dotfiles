@@ -19,6 +19,8 @@ opencode.json
   不知道 V1 的鍵在 V2 怎麼寫時,把 V1 設定丟給 `opencode debug config`,它會印出換算後的 V2 寫法。
 - `plugins`(`opencode-wakatime`、`oh-my-opencode-slim`)是 opencode 自己的 plugin,跟 Claude 的 `/plugin` 無關。
 - `model`、`agents.title.model`(V1 的 `small_model`)取自 `oh-my-opencode-slim.json` 目前 preset 的 orchestrator 與 explorer。
+- `oh-my-opencode-slim.json`(agent 與 preset 設定)也由這個 repo 管,**整份覆蓋**,不是 modify 樣板。
+  每個角色該配哪個模型、怎麼判斷配得對不對,見[〈角色與模型配置判準〉](../research/omo-slim-model-selection.md)。
 - 內建的 `explore`、`general` 由 oh-my-opencode-slim 的 `replaceBuiltinSubagents`(預設 true)藏起來,這裡不關。
 - `instructions` 引用 `~/.config/opencode/commit-instructions.md`,那是指到 agent-config 的 symlink,
   見 [架構〈規則〉](../architecture.md#規則)。
@@ -54,6 +56,8 @@ opencode mcp list                                        # 看有沒有 connecte
 
 - ⚠️ installer 或 opencode 自己寫進 `mcp` 以外的設定,下次 `chezmoi apply` 會被蓋回 repo 版,**而且不出聲**。
   要留住就改 repo 那份再 apply。
+- ⚠️ `/preset` 選 Global default 會直接改家目錄那份 `oh-my-opencode-slim.json`,下次 `chezmoi apply` 就沒了。
+  改完跑 `chezmoi diff` 看有沒有漂移。
 - 打 `codex-lb-gcp` 常回 `model_not_found: The '<model>' model is not supported when using Codex with a ChatGPT account`,
   同時段 `codex exec` 卻都成功:gateway 只把帶 Codex `originator` header 的請求當 Codex 用戶端,OpenCode 2 不帶。
   provider 的 `headers` 已經補上 `originator: codex_cli_rs`;換 gateway 或改 provider 時別拿掉。
