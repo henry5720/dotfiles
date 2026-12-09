@@ -1,6 +1,8 @@
 {{- $company := include (joinPath .chezmoi.sourceDir "dot_config/opencode/oh-my-opencode-slim.json") | fromJson -}}
 {{- /* model 可以是單一 id 或有序候補鏈;個人 route 的 fallback 關掉了,只取鏈頭。 */ -}}
-{{- $agents := deepCopy (index (index $company "presets") (index $company "preset")) -}}
+{{- /* 固定鏡射 teamsync(公司 lineup),不跟著 active preset 走:provider 前綴換成 openai/ 之後,
+       只有 OpenAI 自家的模型成立;active preset 若是 opencode-go,鏡射會變成不存在的 openai/glm-* 。 */ -}}
+{{- $agents := deepCopy (index (index $company "presets") "teamsync") -}}
 {{- range $name, $agent := $agents -}}
 {{- $model := index $agent "model" -}}
 {{- if not (kindIs "string" $model) }}{{ $model = index $model 0 }}{{ end -}}
