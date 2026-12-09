@@ -1,12 +1,19 @@
 {{- $company := include (joinPath .chezmoi.sourceDir "dot_config/opencode/oh-my-opencode-slim.json") | fromJson -}}
+{{- /* model 可以是單一 id 或有序候補鏈;個人 route 的 fallback 關掉了,只取鏈頭。 */ -}}
 {{- $agents := deepCopy (index (index $company "presets") (index $company "preset")) -}}
 {{- range $name, $agent := $agents -}}
-{{- $_ := set $agent "model" (regexReplaceAll "^[^/]+/" (index $agent "model") "openai/") -}}
+{{- $model := index $agent "model" -}}
+{{- if not (kindIs "string" $model) }}{{ $model = index $model 0 }}{{ end -}}
+{{- if not (kindIs "string" $model) }}{{ $model = index $model "id" }}{{ end -}}
+{{- $_ := set $agent "model" (regexReplaceAll "^[^/]+/" $model "openai/") -}}
 {{- end -}}
 {{- $councilName := index (index $company "council") "default_preset" -}}
 {{- $council := deepCopy (index (index (index $company "council") "presets") $councilName) -}}
 {{- range $name, $agent := $council -}}
-{{- $_ := set $agent "model" (regexReplaceAll "^[^/]+/" (index $agent "model") "openai/") -}}
+{{- $model := index $agent "model" -}}
+{{- if not (kindIs "string" $model) }}{{ $model = index $model 0 }}{{ end -}}
+{{- if not (kindIs "string" $model) }}{{ $model = index $model "id" }}{{ end -}}
+{{- $_ := set $agent "model" (regexReplaceAll "^[^/]+/" $model "openai/") -}}
 {{- end -}}
 {{- /* 個人 route(#204 查證,oh-my-opencode-slim 3.0.x 文件):
        - 不帶 ACP agent 的設定:公司那份的 wrapperModel 走 codex-lb-gcp。disabled_tools 列 acp_run 會連 ACP wrapper agent 一起拿掉。

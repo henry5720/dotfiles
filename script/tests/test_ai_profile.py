@@ -135,14 +135,18 @@ class AiProfileTest(unittest.TestCase):
             rendered = json.loads(subprocess.check_output(["chezmoi", "--source", str(ROOT), "--config", str(cfg), "execute-template"], input=(ROOT / "home/dot_config/opencode/routes/personal/oh-my-opencode-slim.json.tmpl").read_bytes()))
         roles = rendered["presets"]["personal"]
         self.assertEqual(set(roles), {"orchestrator", "oracle", "council", "explorer", "designer", "fixer"})
-        self.assertEqual(roles["orchestrator"]["model"], "openai/gpt-6.1-sol")
-        self.assertEqual(roles["oracle"]["model"], "openai/gpt-6.1-sol")
+        def head(model):
+            while not isinstance(model, str):
+                model = model[0]
+            return model.split("/", 1)[1]
+        company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
+        self.assertEqual(roles["orchestrator"]["model"], "openai/" + head(company["presets"]["teamsync"]["orchestrator"]["model"]))
+        self.assertEqual(roles["oracle"]["model"], "openai/" + head(company["presets"]["teamsync"]["oracle"]["model"]))
         self.assertTrue(all(role["model"].startswith("openai/") for role in roles.values()))
         self.assertNotIn("acpAgents", rendered); self.assertEqual(rendered["fallback"]["enabled"], False)
         # OpenCode 2 之後不再固定 3.0.7(#407)
         self.assertEqual(rendered["autoUpdate"], True)
         self.assertIn("@latest/", rendered["$schema"])
-        company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
         self.assertEqual(company["autoUpdate"], True)
         # skills、mcps 沒寫的用 OMO 預設;有寫的(oracle 的 skills)照搬
         for name in ("orchestrator", "oracle"):

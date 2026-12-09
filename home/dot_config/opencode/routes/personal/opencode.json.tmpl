@@ -1,7 +1,14 @@
 {{- $company := include (joinPath .chezmoi.sourceDir "dot_config/opencode/oh-my-opencode-slim.json") | fromJson -}}
 {{- $agents := index (index $company "presets") (index $company "preset") -}}
-{{- $main := regexReplaceAll "^[^/]+/" (index (index $agents "orchestrator") "model") "" -}}
-{{- $small := regexReplaceAll "^[^/]+/" (index (index $agents "explorer") "model") "" -}}
+{{- /* model 可以是單一 id 或有序候補鏈;OpenCode 的 model 只收單一 id,取鏈頭。 */ -}}
+{{- $main := index (index $agents "orchestrator") "model" -}}
+{{- if not (kindIs "string" $main) }}{{ $main = index $main 0 }}{{ end -}}
+{{- if not (kindIs "string" $main) }}{{ $main = index $main "id" }}{{ end -}}
+{{- $main = regexReplaceAll "^[^/]+/" $main "" -}}
+{{- $small := index (index $agents "explorer") "model" -}}
+{{- if not (kindIs "string" $small) }}{{ $small = index $small 0 }}{{ end -}}
+{{- if not (kindIs "string" $small) }}{{ $small = index $small "id" }}{{ end -}}
+{{- $small = regexReplaceAll "^[^/]+/" $small "" -}}
 {{- /* OpenCode 2(#407):policies 是 V1 enabled_providers 的換算(`opencode debug config`),只留 openai;
        agents.title 是 V1 的 small_model */ -}}
 {
