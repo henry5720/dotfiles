@@ -97,7 +97,7 @@ Windows 重開機後沒有 server，第一個開 herdr 的那一方決定它的�
 
 | 誰先開 | server | 會怎樣 |
 |---|---|---|
-| 你登入桌面（勾了 herdr 的 Windows 由排程 `herdr-server` 自動起） | 一般權限、登入的 session | 能操作桌面：GUI、定位、剪貼簿；要管理員權限的事走 ssh |
+| 你登入桌面（勾了 herdr 的 Windows 由排程 `herdr-server` 自動起） | 一般權限、登入的 session | 能操作桌面：GUI、剪貼簿；要管理員權限的事走 ssh |
 | 還沒登入，就先從別台 `herdr --machine`、TUI 點那台 | 完整管理員權限、session 0 | shell、agent、git 能用；桌面上的東西都碰不到 |
 
 差別來自 Windows：帳號在 Administrators 群組時，從 OpenSSH 登入拿到的是完整權限、跑在沒有桌面的 session 0，
@@ -110,7 +110,6 @@ herdr 的 server 和 pane 都繼承它。Linux 沒有這個差別，經 ssh 起 
 
 - 在那台桌面用一般 terminal 連 herdr，回 elevated server 拒絕 unelevated client（存取被拒）
 - pane 裡開的 GUI 程式（RPA、有視窗的瀏覽器）桌面上看不到，windows-mcp 從 pane 起抓不到畫面
-- pane 裡跑定位（PMS 打卡的 `gps.ps1`）只拿到 IP 推估，不是 Wi‑Fi 定位
 - pane 裡走 junction 回「未受信任的掛接點」
 
 要換回來由 agent 照 agent-config 的
