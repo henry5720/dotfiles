@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""補齊開發目錄。只處理已存在的 repo，不搬移、不 clone。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def orca(*args):
+    cli = os.environ.get('ORCA_CLI_COMMAND') or 'orca-ide'
+    cmd = [cli, *args, '--environment', 'local', '--json']
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, timeout=30)
+    data = json.loads(proc.stdout)
+    if proc.returncode or not data['ok']:
+        raise ValueError(data.get('error', {}).get('message', 'Orca 執行失敗'))
+    return data['result']
+
+
+def projects(root, configs):
+    yield root, None
+    for label, path in configs.items():
+        if (path / '.git').is_dir():
+            yield path.resolve(), label
+    for line in (root / 'orca-projects.txt').read_text().splitlines():
+        name = line.strip()
+        if not name or name.startswith('#'):
+            continue
+        if name in ('.', '..') or '/' in name:
+            raise ValueError(f'清單只接受 repo 名稱：{name}')
+        candidates = [root / group / name for group in ('', 'company', 'personal', 'references')]
+        found = {p.resolve() for p in candidates if (p / '.git').is_dir()}
+        if len(found) > 1:
+            raise ValueError(f'找到多個同名 repo：{name}')
+        if found:
+            yield found.pop(), None
+        else:
+            print(f'略過未安裝的 repo：{name}')
+
+
+def plan(root, use_orca):
+    if not (root / '.git').is_dir() or not (root / 'home.code-workspace').is_file():
+        raise ValueError(f'找不到 Home 主 checkout：{root}')
+    for name in ('company', 'personal', 'references', 'worktrees', 'configs', 'inbox'):
+        path = root / name
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError(f'不是一般目錄，保留原狀：{path}')
+        if not path.exists():
+            yield f'建立 {path}', path.mkdir
+
+    configs = {'dotfiles': Path.home() / '.local/share/chezmoi',
+               'agent-config': Path.home() / '.config/skillshare'}
+    for label, target in configs.items():
+        link = root / 'configs' / label
+        if link.is_symlink() and link.resolve() == target.resolve():
+            continue
+        if link.exists() or link.is_symlink():
+            raise ValueError(f'路徑衝突，不覆蓋：{link}')
+        if target.is_dir():
+            yield f'連結 {link} → {target}', lambda p=link, t=target: p.symlink_to(t)
+        else:
+            print(f'略過未安裝的配置：{target}')
+
+    if not use_orca:
+        return
+    repos = {r['path']: r for r in orca('repo', 'list')['repos']}
+    setups = {s['repoId']: s['id'] for s in orca('project', 'setups')['setups']
+              if s.get('repoId') and s['hostId'] == 'local'}
+    seen = set()
+    for path, label in projects(root, configs):
+        if path in seen:
+            continue
+        seen.add(path)
+        repo = repos.get(str(path))
+        if repo and repo['kind'] != 'git':
+            raise ValueError(f'已登記為非 Git 專案：{path}')
+        if not repo:
+            yield f'Orca 加入 {path}', lambda p=path: orca('repo', 'add', '--path', str(p))
+        if path == root:  # Home 自己的 worktree 不放在自己裡面。
+            continue
+        if repo and repo['id'] not in setups:
+            raise ValueError(f'找不到本機 setup：{path}')
+        base = str(root / 'worktrees')
+        if repo and repo.get('worktreeBasePath') not in (None, '', base):
+            raise ValueError(f'已有自訂 worktree 位置，請先確認：{path}')
+        if not repo or not repo.get('worktreeBasePath') or (label and repo['displayName'] != label):
+            yield f'Orca 設定 {label or path.name} → {base}', lambda p=path, n=label: configure(p, n, base)
+        if not repo or repo.get('externalWorktreeVisibility') != 'show':
+            yield f'Orca 顯示外部 worktree：{path}', lambda p=path: orca(
+                'repo', 'set', '--repo', f'path:{p}', '--external-worktree-visibility', 'show')
+
+
+def configure(path, label, base):
+    matches = [s['id'] for s in orca('project', 'setups')['setups']
+               if s.get('path') == str(path) and s['hostId'] == 'local' and s.get('repoId')]
+    if len(matches) != 1:
+        raise ValueError(f'本機 setup 無法唯一識別：{path}')
+    flags = ['--display-name', label] if label else []
+    orca('project', 'setup-update', '--setup', matches[0], '--worktree-base-path', base, *flags)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default={{ includeTemplate "home-repo" . | toJson }})
+    parser.add_argument('--orca', action='store_true', help='同步本機 Orca 專案與 worktree 設定')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true', help='預覽，不寫入')
+    mode.add_argument('--check', action='store_true', help='只檢查，尚有變更時回傳 1')
+    args = parser.parse_args()
+    root = args.root.expanduser().resolve()
+    changes = list(plan(root, args.orca))
+    for message, apply in changes:
+        print(message, flush=True)
+        if not (args.dry_run or args.check):
+            apply()
+    if not changes:
+        print('無需變更')
+    return int(args.check and bool(changes))
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f'home-init：{error}', file=sys.stderr)
+        sys.exit(2)
