@@ -2,7 +2,7 @@
 {{- /*
 ~/.pi/agent/settings.json:只釘預設 provider、模型、思考強度與 packages,其餘照 pi 自己寫的保留
 (pi 會寫 lastChangelogVersion,在介面裡換模型也會改這個檔)。
-provider codex-lb 定義在同目錄的 models.json。packages 是 pi 啟動時自己裝的擴充(版本釘住,升級改這裡);
+provider codex-lb 定義在 extensions/codex-lb.ts,啟動時向 gateway 取得模型清單。packages 是 pi 啟動時自己裝的擴充(版本釘住,升級改這裡);
 整個陣列照這裡釘,`pi install` 自己加的會在下次 apply 被拿掉,要長期用就加到這裡。
 四個值都已經對時原樣輸出 stdin:pi 改寫過檔案(縮排、key 順序)後 chezmoi diff 仍是空的;
 要改時才解析再輸出,這時 key 照字母排。比較時都轉成 JSON:值的型別不對時 eq 不會報錯。

@@ -41,8 +41,8 @@ WINDOWS_TARGETS = {
 # 勾了 opencode 才部署的設定(#318)。routes/personal 不放:它給 opencode-personal(ai-profile,Linux 的指令)用,
 # 裡面還有 symlink(Windows 沒開 Developer Mode 建不了)
 OPENCODE_TARGETS = {".config/opencode/opencode.json", ".config/opencode/oh-my-opencode-slim.json"}
-# 勾了 pi 才部署的設定:provider(models.json)與預設模型(settings.json,modify-template)
-PI_TARGETS = {".pi/agent/models.json", ".pi/agent/settings.json"}
+# 勾了 pi 才部署的設定:即時探索 provider 的 extension 與預設模型(settings.json,modify-template)
+PI_TARGETS = {".pi/agent/models.json", ".pi/agent/settings.json", ".pi/agent/extensions/codex-lb.ts"}
 # 勾了 claude 才部署的設定(#319)。plugins/claude-hud 不放:claude-hud 由 skillshare 的 plugin 裝,沒裝時那份設定沒人讀
 CLAUDE_SETTINGS = ".claude/settings.json"
 CLAUDE_COMMIT = "Co-Authored-By: Claude Code <noreply@anthropic.com>"
@@ -926,6 +926,21 @@ class WindowsDeployTest(unittest.TestCase):
         once = self.cat_bytes(SKILLSHARE_CONFIG, saved, tools, ROOT)
         self.assertEqual(once, saved)
         self.assertEqual(self.cat_bytes(SKILLSHARE_CONFIG, once, tools, ROOT), once)
+
+    def test_pi_models_are_discovered_without_deploying_secrets(self):
+        extension = ".pi/agent/extensions/codex-lb.ts"
+        # pi 的選裝工具表在 Android 不提供部署，沿用這個限制。
+        self.assertNotIn(extension, self.managed("android", ["pi"]))
+        for os_name in ("linux", "darwin", "windows"):
+            with self.subTest(os=os_name):
+                self.assertIn(extension, self.managed(os_name, ["pi"]))
+                self.assertNotIn(extension, self.managed(os_name, []))
+                data = {"tools": ["pi"], "codexLbApiKey": "fixture-secret"}
+                models = self.chezmoi(os_name, "cat", str(self.home / ".pi/agent/models.json"), data=data)
+                self.assertEqual(json.loads(models)["providers"], {})
+                code = self.chezmoi(os_name, "cat", str(self.home / extension), data=data)
+                self.assertNotIn("fixture-secret", models + code)
+                self.assertIn("{{ .codexLbApiKey }}", code)
 
     def test_pi_settings_pins_four_values_and_keeps_pi_state(self):
         # pi 自己寫的 lastChangelogVersion 留著;四個值都對時原樣輸出,pi 改過排版也不出 diff

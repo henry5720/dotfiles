@@ -58,7 +58,7 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | claude | Claude Code | [Claude Code](tools/claude.md) |
 | codex | Codex CLI | [codex](tools/codex.md) |
 | opencode | OpenCode | [opencode](tools/opencode.md) |
-| pi | pi coding agent；provider 與預設模型由 chezmoi 放（`~/.pi/agent/`） | [pi](https://pi.dev) |
+| pi | Pi coding agent；從公司 gateway 即時探索 models，provider 與預設模型由 chezmoi 放 | [Pi](tools/pi.md) |
 | agent-config | 用 skillshare 統一管理各 agent 的 skills、MCP、全域規則 | [skillshare](https://skillshare.runkids.cc/) |
 
 ## agent 輔助
