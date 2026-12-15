@@ -88,10 +88,6 @@
       "orchestrator": {
         "model": [
           {
-            "id": "opencode-go/minimax-m3",
-            "variant": "thinking"
-          },
-          {
             "id": "opencode-go/glm-5.3",
             "variant": "high"
           }

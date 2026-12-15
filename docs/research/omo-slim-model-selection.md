@@ -34,8 +34,8 @@ opencode-go 給的每個模型各自有「每 5 小時／每月」的請求上�
 
 | 模型 | /5hr | /月 | in/out | 配給 |
 |---|---|---|---|---|
-| minimax-m3 | 3,210 | 9,620 | $0.3/$1.2 | orchestrator 主模型（上游原始映射） |
-| glm-5.3 | 2,640 | 5,280 | $1.4/$4.4 | orchestrator 候補（m3 額度用完時接續） |
+| minimax-m3 | 3,210 | 9,620 | $0.3/$1.2 | 不用（上游原始映射；2026-12-09 實際用起來慢又難用，換掉） |
+| glm-5.3 | 2,640 | 5,280 | $1.4/$4.4 | orchestrator |
 | qwen3.8-max | 162 | 647 | $2/$6 | oracle |
 | gemini-4-argon | 142 | 566 | $4/$20 | designer 主模型 |
 | mimo-v2.6-pro | 3,260 | 13,000 | $0.435/$0.87 | designer 候補、observer |
@@ -92,12 +92,12 @@ OpenCode Go 的隱私設定（console 的 `settings/privacy#regions`）決定哪
 
 | 角色 | 模型 | 變體 | 對照判準 |
 |---|---|---|---|
-| orchestrator | `opencode-go/minimax-m3` → `opencode-go/glm-5.3` | thinking → high | 符合：全才、量多單價低；glm-5.3 當額度用完的候補 |
+| orchestrator | `opencode-go/glm-5.3` | high | 符合：全才、額度夠；上游的 minimax-m3 實際用起來慢又難用，拿掉 |
 | oracle | `opencode-go/qwen3.8-max` | xhigh | 符合：留最強的給它；叫得少，647/月夠用 |
 | explorer | `opencode-go/deepseek-v4.1-flash` → `opencode-go/gpt-6-luna` | high → low | 符合：上游 opencode-go preset 就是 deepseek-v4.1-flash(high)；量最大（86,700/月） |
 | designer | `opencode-go/gemini-4-argon` → `opencode-go/mimo-v2.6-pro` | medium → — | 符合：gemini 的 UI 判斷力；額度只有 566/月，候補給量大的 |
 | fixer | `opencode-go/deepseek-v4.1-flash` → `opencode-go/gpt-6-luna` | high → medium | 符合：同上游；gpt-6-luna 是歐美可用的同等價位快模型 |
-| council | 沒設定 → 實際沿用 orchestrator 的 `minimax-m3`（無變體） | — | 偏離：共識整合不該跟主模型同型 |
+| council | 沒設定 → 實際沿用 orchestrator 的 `glm-5.3`（無變體） | — | 偏離：共識整合不該跟主模型同型 |
 | councillor-terra／sol／luna | `codex-lb-gcp/gpt-6.2-astra`／`gpt-6.2-sol`／`gpt-6-luna` | high | 席次是全域設定，兩個 preset 共用，所以混用公司 gateway |
 | observer | `opencode-go/mimo-v2.6-pro` | — | 有配但預設不啟用（`disabled_agents` 預設含 observer） |
 
