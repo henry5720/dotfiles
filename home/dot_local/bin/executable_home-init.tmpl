@@ -19,17 +19,53 @@ def orca(*args):
     return data['result']
 
 
-def projects(root, configs):
+def manifest(root):
+    # 讓 chezmoi 解析 YAML；清單只當資料傳入，不當成模板執行。
+    raw = (root / 'manifest.yaml').read_text()
+    parsed = subprocess.check_output([
+        'chezmoi', 'execute-template', '--with-stdin', '--left-delimiter=<<',
+        '--right-delimiter=>>', '<< .chezmoi.stdin | fromYaml | toJson >>',
+    ], input=raw, text=True)
+    data = json.loads(parsed)
+    if not isinstance(data, dict) or not isinstance(data.get('owners'), dict) or not isinstance(data.get('projects'), list):
+        raise ValueError('manifest.yaml 需要 owners 和 projects')
+    groups = {}
+    for owner, group in data['owners'].items():
+        if group not in ('company', 'personal', 'references') or owner.lower() in groups:
+            raise ValueError(f'分類重複或無效：{owner}')
+        groups[owner.lower()] = group
+    configs, enabled, names = {}, [], set()
+    for row in data['projects']:
+        if not isinstance(row, dict) or set(row) - {'github', 'description', 'orca', 'config'}:
+            raise ValueError('專案欄位無效')
+        github = row.get('github')
+        if not isinstance(github, str) or not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', github):
+            raise ValueError('github 需要 owner/repo')
+        owner, name = github.split('/')
+        if owner.lower() not in groups or name.lower() in names:
+            raise ValueError(f'未知擁有者或同名 repo：{github}')
+        names.add(name.lower())
+        if 'config' in row:
+            target = row['config']
+            if not isinstance(target, str) or not target.startswith('~/') or '..' in Path(target).parts or len(Path(target).parts) < 2:
+                raise ValueError(f'配置路徑無效：{name}')
+            configs[name] = Path(target).expanduser()
+        include = row.get('orca', True)
+        if not isinstance(include, bool):
+            raise ValueError(f'orca 需要 true 或 false：{name}')
+        if include:
+            enabled.append(name)
+    return groups, configs, enabled
+
+
+def projects(root, configs, enabled):
     yield root, None
-    for label, path in configs.items():
-        if (path / '.git').is_dir():
-            yield path.resolve(), label
-    for line in (root / 'orca-projects.txt').read_text().splitlines():
-        name = line.strip()
-        if not name or name.startswith('#'):
+    for name in enabled:
+        if name in configs:
+            path = configs[name]
+            if (path / '.git').is_dir():
+                yield path.resolve(), name
             continue
-        if name in ('.', '..') or '/' in name:
-            raise ValueError(f'清單只接受 repo 名稱：{name}')
         candidates = [root / group / name for group in ('', 'company', 'personal', 'references')]
         found = {p.resolve() for p in candidates if (p / '.git').is_dir()}
         if len(found) > 1:
@@ -40,20 +76,7 @@ def projects(root, configs):
             print(f'略過未安裝的 repo：{name}')
 
 
-def layout(root, clone):
-    mapping = root / 'repo-groups.txt'
-    if not mapping.is_file() and not clone:
-        return
-    groups = {}
-    for line in mapping.read_text().splitlines():
-        line = line.partition('#')[0].strip()
-        if not line:
-            continue
-        owner, group = line.split()
-        if group not in ('company', 'personal', 'references') or owner.lower() in groups:
-            raise ValueError(f'分類重複或無效：{line}')
-        groups[owner.lower()] = group
-
+def layout(root, clone, groups, configs):
     for repo in sorted(root.iterdir()):
         if repo.is_symlink() or not (repo / '.git').is_dir():
             continue
@@ -75,6 +98,8 @@ def layout(root, clone):
         if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', clone):
             raise ValueError('請指定 GitHub owner/repo')
         owner, name = clone.split('/')
+        if name.lower() in {n.lower() for n in configs}:
+            raise ValueError('配置 repo 請依 dotfiles 說明安裝')
         dest = root / groups[owner.lower()] / name
         if any(os.path.lexists(root / g / name) for g in ('', 'company', 'personal', 'references')):
             raise ValueError(f'已有同名路徑，不重複 clone：{name}')
@@ -92,8 +117,7 @@ def plan(root, use_orca, clone):
         if not path.exists():
             yield f'建立 {path}', path.mkdir
 
-    configs = {'dotfiles': Path.home() / '.local/share/chezmoi',
-               'agent-config': Path.home() / '.config/skillshare'}
+    groups, configs, enabled = manifest(root)
     for label, target in configs.items():
         link = root / 'configs' / label
         if link.is_symlink() and link.resolve() == target.resolve():
@@ -105,14 +129,14 @@ def plan(root, use_orca, clone):
         else:
             print(f'略過未安裝的配置：{target}')
 
-    yield from layout(root, clone)
+    yield from layout(root, clone, groups, configs)
     if not use_orca:
         return
     repos = {r['path']: r for r in orca('repo', 'list')['repos']}
     setups = {s['repoId']: s['id'] for s in orca('project', 'setups')['setups']
               if s.get('repoId') and s['hostId'] == 'local'}
     seen = set()
-    for path, label in projects(root, configs):
+    for path, label in projects(root, configs, enabled):
         if path in seen:
             continue
         seen.add(path)
