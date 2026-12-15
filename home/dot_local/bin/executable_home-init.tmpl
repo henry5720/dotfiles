@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""補齊開發目錄。只處理已存在的 repo，不搬移、不 clone。"""
+"""補齊開發目錄。不搬移 repo；只有指定 --clone 時才下載。"""
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -39,7 +40,49 @@ def projects(root, configs):
             print(f'略過未安裝的 repo：{name}')
 
 
-def plan(root, use_orca):
+def layout(root, clone):
+    mapping = root / 'repo-groups.txt'
+    if not mapping.is_file() and not clone:
+        return
+    groups = {}
+    for line in mapping.read_text().splitlines():
+        line = line.partition('#')[0].strip()
+        if not line:
+            continue
+        owner, group = line.split()
+        if group not in ('company', 'personal', 'references') or owner.lower() in groups:
+            raise ValueError(f'分類重複或無效：{line}')
+        groups[owner.lower()] = group
+
+    for repo in sorted(root.iterdir()):
+        if repo.is_symlink() or not (repo / '.git').is_dir():
+            continue
+        remote = subprocess.run(['git', '-C', str(repo), 'config', '--local', '--get',
+                                 'remote.origin.url'], capture_output=True, text=True)
+        match = re.fullmatch(r'(?:git@github[.]com:|https://github[.]com/)([^/]+)/[^/]+',
+                             remote.stdout.strip().rstrip('/'), re.I)
+        group = groups.get(match[1].lower()) if match else None
+        if not group:
+            continue
+        link = root / group / repo.name
+        if link.is_symlink() and link.resolve() == repo:
+            continue
+        if os.path.lexists(link):
+            raise ValueError(f'分類路徑衝突，不覆蓋：{link}')
+        yield f'分類 {link} → {repo}', lambda p=link, name=repo.name: p.symlink_to('../' + name)
+
+    if clone:
+        if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', clone):
+            raise ValueError('請指定 GitHub owner/repo')
+        owner, name = clone.split('/')
+        dest = root / groups[owner.lower()] / name
+        if any(os.path.lexists(root / g / name) for g in ('', 'company', 'personal', 'references')):
+            raise ValueError(f'已有同名路徑，不重複 clone：{name}')
+        yield f'下載 {clone} → {dest}', lambda: subprocess.run(
+            ['git', 'clone', '--', f'git@github.com:{clone}.git', str(dest)], check=True)
+
+
+def plan(root, use_orca, clone):
     if not (root / '.git').is_dir() or not (root / 'home.code-workspace').is_file():
         raise ValueError(f'找不到 Home 主 checkout：{root}')
     for name in ('company', 'personal', 'references', 'worktrees', 'configs', 'inbox'):
@@ -62,6 +105,7 @@ def plan(root, use_orca):
         else:
             print(f'略過未安裝的配置：{target}')
 
+    yield from layout(root, clone)
     if not use_orca:
         return
     repos = {r['path']: r for r in orca('repo', 'list')['repos']}
@@ -104,12 +148,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default={{ includeTemplate "home-repo" . | toJson }})
     parser.add_argument('--orca', action='store_true', help='同步本機 Orca 專案與 worktree 設定')
+    parser.add_argument('--clone', metavar='OWNER/REPO', help='只下載指定的 GitHub repo 到分類目錄')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='預覽，不寫入')
     mode.add_argument('--check', action='store_true', help='只檢查，尚有變更時回傳 1')
     args = parser.parse_args()
     root = args.root.expanduser().resolve()
-    changes = list(plan(root, args.orca))
+    if args.clone and args.orca:
+        parser.error('請先 clone，再執行 --orca')
+    changes = list(plan(root, args.orca, args.clone))
     for message, apply in changes:
         print(message, flush=True)
         if not (args.dry_run or args.check):

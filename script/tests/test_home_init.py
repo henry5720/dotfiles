@@ -25,6 +25,32 @@ class HomeInit(unittest.TestCase):
         self.assertEqual(p.returncode, expected, p.stderr)
         return p.stdout
 
+    def test_layout(self):
+        (self.root / 'repo-groups.txt').write_text('Example company\n')
+        repo = self.root / 'alpha'
+        subprocess.run(['git', 'init', '-q', repo], check=True)
+        subprocess.run(['git', '-C', repo, 'remote', 'add', 'origin',
+                        'git@github.com:Example/alpha.git'], check=True)
+        self.invoke('--check', expected=1)
+        self.invoke()
+        link = self.root / 'company/alpha'
+        self.assertTrue(link.samefile(repo))
+        self.invoke('--check')
+        link.unlink()
+        link.mkdir()
+        self.invoke(expected=2)
+        self.assertFalse(link.is_symlink())
+
+    def test_clone_preview(self):
+        (self.root / 'repo-groups.txt').write_text('Example personal\n')
+        preview = self.invoke('--dry-run', '--clone', 'Example/alpha')
+        self.assertIn('personal/alpha', preview)
+        self.assertFalse((self.root / 'personal').exists())
+        self.invoke('--dry-run', '--clone', 'Example/..', expected=2)
+        self.invoke('--dry-run', '--clone', 'Unknown/alpha', expected=2)
+        (self.root / 'alpha').mkdir()
+        self.invoke('--dry-run', '--clone', 'Example/alpha', expected=2)
+
     def test_repeat(self):
         target = self.home / '.config/skillshare'
         target.mkdir(parents=True)
