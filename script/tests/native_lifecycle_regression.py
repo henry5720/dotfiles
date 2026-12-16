@@ -5,6 +5,7 @@ import os
 import subprocess
 import uuid
 from ctypes import wintypes as w
+from instrument_lifecycle_api import instrument
 
 HELPER = r'''import ctypes,json,os,subprocess,sys
 from ctypes import wintypes as w
@@ -42,6 +43,8 @@ if sys.argv[1]=='helper':
 
 
 def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
+    fixed=(dotfiles/'home/.chezmoitemplates/windows-device-launcher.cs').read_text(encoding='utf-8')
+    (root/'lifecycle-api-instrumented.cs').write_text(instrument(fixed),encoding='utf-8')
     run([powershell,'-NoProfile','-NonInteractive','-File',str(dotfiles/'script/tests/compile-lifecycle-regression.ps1'),
          '-Dotfiles',str(dotfiles),'-Root',str(root),'-Git',str(git)],env,cwd)
     k=job.k
@@ -77,6 +80,8 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
                     assert k.WaitForSingleObject(late,0)==258,'Late descendant not proven alive'
                 k.SetEvent(events['resume'])
                 stdout,stderr=proc.communicate(timeout=15)
+                print('CANDIDATE_API_TRACE='+stderr.decode('utf-8'),flush=True)
+                print('CANDIDATE_HANDSHAKE='+json.dumps({'exit':proc.returncode,**data}),flush=True)
                 assert stdout==b'',stdout
                 assert k.WaitForSingleObject(helper_handle,5000)==0
                 if case=='red':

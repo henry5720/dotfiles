@@ -22,7 +22,12 @@ foreach($case in @('red','candidate')) {
     $before='                if (!QueryInformationJobObject(handle, 3, buffer, 65536, IntPtr.Zero))'
     if(($code.Split(@($before),[StringSplitOptions]::None)).Count -ne 2){throw 'Prequery insertion not unique'}
     $prepare='                using(var prepare=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepare")) using(var prepared=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepared")) { prepare.Set(); if(!prepared.WaitOne(10000)) throw new TimeoutException("regression prepare"); }'
-    $script:DeviceEntryCode=$code.Replace($before,($prepare+"`n"+$before)).Replace($point,($barrier+"`n"+$point))
+    $compileCode=$code
+    if($case -eq 'candidate') {
+        if ((Get-DeviceEntryTextHash $code) -cne '432a65534b183a43df479ec83b439d301ee58a23c0a057d2b02924662e7b9489') {throw 'Candidate diagnostic hash drift'}
+        $compileCode=Get-Content -LiteralPath (Join-Path $Root 'lifecycle-api-instrumented.cs') -Raw -Encoding UTF8
+    }
+    $script:DeviceEntryCode=$compileCode.Replace($before,($prepare+"`n"+$before)).Replace($point,($barrier+"`n"+$point))
     $catchPoint='            // 不把可能含使用者參數的 exception message 印進協定 stdout。'
     if(($code.Split(@($catchPoint),[StringSplitOptions]::None)).Count -ne 2){throw 'Diagnostic insertion not unique'}
     $script:DeviceEntryCode=$script:DeviceEntryCode.Replace($catchPoint, '            Console.Error.WriteLine("REGRESSION_DIAGNOSTIC=" + error.ToString());')
