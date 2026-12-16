@@ -25,6 +25,11 @@ on:
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:
+      phase:
+        description: full 只驗 ASCII scratch 全鏈；compiler-matrix 保留 Unicode TEMP 診斷
+        type: choice
+        default: full
+        options: [full, compiler-matrix]
       dotfiles_sha:
         description: dotfiles 完整候選 SHA（須與 dispatch ref 相同）
         required: true
@@ -50,20 +55,25 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           INPUT_DOTFILES_SHA: ${{ inputs.dotfiles_sha }}
           INPUT_CONSUMER_SHA: ${{ inputs.consumer_sha }}
+          INPUT_PHASE: ${{ inputs.phase }}
         run: |
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
             $consumer = 'ad7c3a17ce0d57decb3ad73afd305f2e2973a89e'
+            $phase = 'full'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
             $consumer = $env:INPUT_CONSUMER_SHA
+            $phase = $env:INPUT_PHASE
             if ($producer -cne $env:GITHUB_SHA) { throw 'Dispatch ref must equal dotfiles SHA' }
           } else { throw 'Unsupported event' }
+          if ($phase -cnotin @('full','compiler-matrix')) { throw 'Unsupported test phase' }
           foreach ($sha in @($producer, $consumer)) {
             if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a complete lowercase SHA' }
           }
           "dotfiles=$producer" >> $env:GITHUB_OUTPUT
           "consumer=$consumer" >> $env:GITHUB_OUTPUT
+          "phase=$phase" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@v5
         with:
           ref: ${{ steps.refs.outputs.dotfiles }}
@@ -86,10 +96,14 @@ jobs:
         env:
           DOTFILES_SHA: ${{ steps.refs.outputs.dotfiles }}
           CONSUMER_SHA: ${{ steps.refs.outputs.consumer }}
+          TEST_PHASE: ${{ steps.refs.outputs.phase }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git -C dotfiles rev-parse HEAD) -cne $env:DOTFILES_SHA) { throw 'Wrong dotfiles checkout' }
           if ((git -C consumer rev-parse HEAD) -cne $env:CONSUMER_SHA) { throw 'Wrong consumer checkout' }
           Write-Output "dotfiles=$env:DOTFILES_SHA consumer=$env:CONSUMER_SHA workflow=$env:GITHUB_SHA"
-          & ./dotfiles/script/tests/windows-device-entry.ps1 -Source (Resolve-Path consumer).Path -Dotfiles (Resolve-Path dotfiles).Path -CompilerMatrixOnly
+          Write-Output "phase=$env:TEST_PHASE; full uses ASCII scratch, not a Unicode TEMP fix"
+          $parameters = @{Source=(Resolve-Path consumer).Path; Dotfiles=(Resolve-Path dotfiles).Path}
+          if ($env:TEST_PHASE -ceq 'compiler-matrix') { $parameters.CompilerMatrixOnly = $true }
+          & ./dotfiles/script/tests/windows-device-entry.ps1 @parameters
           if ($LASTEXITCODE -ne 0) { throw "Native fixture exit=$LASTEXITCODE" }

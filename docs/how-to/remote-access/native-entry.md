@@ -28,6 +28,7 @@ device-access --help
 - 目錄沒註冊 PATH、Skillshare／UV／source／entry／requirements 缺了：生成器會清楚報錯，不改全域 PATH，也不裝另一套 SDK。先補原本安裝步驟的前提。
 - PATH 已註冊，但開著的 OpenCode 或終端機還找不到：舊 process 仍可能拿著舊 PATH。儲存工作後自行重開 client；生成器不會替你重啟。
 - `where.exe` 只證明找得到檔案，`--help` 只證明 CLI 可啟動，都不能當 MCP 已初始化的證據。OpenCode 2.5.1 的 registry 非同步啟用；剛查一次的 `No MCP servers configured` 不足以判定 exporter 格式有錯，仍要等載入完成及工具列表。
+- TEMP/TMP 的 Unicode 路徑：此 WinPS5.1／Framework compiler 組合的 CJK 測例仍不支援，不能保證完整 Unicode TEMP。[受控五格矩陣](https://github.com/henry5720/dotfiles/issues/481#issuecomment-7785350520) 為 3 PASS／2 FAIL；Unicode 有無空白皆 native123，等長 ASCII 有空白可用。ASCII scratch 的全鏈驗證不代表這個限制已修。生成器不會偷偷換 TEMP；保留舊 owned 版本並明報，需另外決定後續方案。
 - 出現 compiler／執行政策錯誤：需要既有 Windows PowerShell 5.1、.NET Framework compiler 與允許編譯／執行的政策。不自裝 SDK、不加 Defender 排除、不繞過 AppLocker。未簽署生成 exe 是否允許，留在那台主機的受控驗收確認。
 
 Linux、macOS、Termux 的兩個名稱仍是 `.local/bin` symlink，指向 agent-config source；Windows 不部署這兩個 POSIX symlink。
