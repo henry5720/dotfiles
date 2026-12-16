@@ -8,17 +8,19 @@ import sys
 from pathlib import Path
 
 import yaml
+from windows_process_job import WindowsProcessJob
+
+JOB = None
 
 
 def run(argv, env, cwd, *, timeout=80, stdin=None, check=True):
-    proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    proc = JOB.popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
         stdout, stderr = proc.communicate(stdin, timeout=timeout)
     finally:
         if proc.poll() is None:
-            subprocess.run([str(Path(env["SYSTEMROOT"]) / "System32/taskkill.exe"),
-                            "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=15)
+            JOB.terminate()
             proc.wait(timeout=15)
     result = {"argv": argv, "exit": proc.returncode, "stdout": stdout, "stderr": stderr}
     print(json.dumps(result, ensure_ascii=False), flush=True)
@@ -38,35 +40,10 @@ def render(args, env, root, source, entry):
                 "execute-template", expr], env, root)["stdout"]
 
 
-def cleanup(root, env):
-    # 只查本 fixture 唯一 TEMP marker，不讀服務配置；清除 standalone 的殘留也是失敗，不當成正常退出。
-    script = r"""
-$ErrorActionPreference='Stop'
-$all=@(Get-CimInstance Win32_Process)
-$keep=New-Object 'System.Collections.Generic.HashSet[int]'
-[void]$keep.Add($PID)
-$id=[int]$env:ENTRY_FIXTURE_PARENT
-while ($id -gt 0 -and $keep.Add($id)) {
-    $parent=$all | Where-Object ProcessId -eq $id | Select-Object -First 1
-    if (-not $parent) { break }
-    $id=[int]$parent.ParentProcessId
-}
-$rows=@($all | Where-Object { $_.CommandLine -and
-    $_.CommandLine.Contains($env:ENTRY_FIXTURE_ROOT) -and -not $keep.Contains([int]$_.ProcessId) })
-foreach ($row in $rows) {
-    & "$env:SYSTEMROOT\System32\taskkill.exe" /PID $row.ProcessId /T /F 2>$null | Out-Null
-}
-ConvertTo-Json -Compress -InputObject @($rows | ForEach-Object { [int]$_.ProcessId })
-"""
-    result = subprocess.run([str(Path(env["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"),
-                             "-NoProfile", "-NonInteractive", "-Command", script], env=env,
-                            capture_output=True, text=True, encoding="utf-8", timeout=20, check=True)
-    leftovers = json.loads(result.stdout.strip())
-    if leftovers:
-        raise RuntimeError(f"Orphan processes required forced cleanup: {leftovers}")
-
-
 def main():
+    global JOB
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi"):
         parser.add_argument("--" + key, type=Path, required=True)
@@ -124,6 +101,7 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
     (source / "config.yaml").write_text(yaml.safe_dump({"git_root": "root", "sources": {
         "skills": str(source / "skills"), "mcp": str(source / "mcp.yaml")},
         "targets": {}, "mcp": {"targets": ["opencode"]}}), encoding="utf-8")
+    JOB = WindowsProcessJob()
     try:
         for tool, version in ((args.opencode, "2.5.1"), (args.skillshare, "0.38.6"), (args.uv, "0.13.16")):
             identity = run([str(tool), "--version"], env, cwd)
@@ -155,7 +133,7 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         assert all(r["pid"] in exits for r in starts), "Backend did not close normally"
         print("GREEN=OPENCODE_INITIALIZE_TOOLS_LIST_EXIT; prototype only, not deployment")
     finally:
-        cleanup(root, env)
+        JOB.close()
 
 
 if __name__ == "__main__":

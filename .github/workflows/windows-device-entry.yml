@@ -15,6 +15,7 @@ on:
       - 'home/AppData/Roaming/skillshare/modify_config.yaml'
       - 'script/tests/test_windows_device_entry.py'
       - 'script/tests/windows_device_entry_fixture.py'
+      - 'script/tests/windows_process_job.py'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:

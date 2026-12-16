@@ -16,6 +16,8 @@ $env:UV_TOOL_DIR = Join-Path $root 'uv tools'
 $env:UV_TOOL_BIN_DIR = Join-Path $root 'uv bin'
 $env:UV_NO_CONFIG = 'true'
 $env:UV_PYTHON_PREFERENCE = 'only-managed'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 foreach ($path in @($env:HOME,$env:APPDATA,$env:LOCALAPPDATA,$env:XDG_CONFIG_HOME,$env:XDG_DATA_HOME,$env:XDG_STATE_HOME,$env:XDG_CACHE_HOME)) {
     New-Item -ItemType Directory -Force -Path $path | Out-Null
 }
