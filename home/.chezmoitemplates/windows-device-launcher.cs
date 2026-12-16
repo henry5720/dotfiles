@@ -208,12 +208,16 @@ internal static class DeviceEntry
         [DllImport("kernel32.dll", SetLastError=true)]
         private static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool belongs);
         [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
-        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr value);
+        [DllImport("kernel32.dll", SetLastError=true)] private static extern bool CloseHandle(IntPtr value);
+        [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", SetLastError=true)] private static extern uint WaitForSingleObject(IntPtr process, uint timeout);
+        [DllImport("kernel32.dll", SetLastError=true)] private static extern bool TerminateProcess(IntPtr process, uint code);
 
-        private void SetFlags(uint flags)
+        private void SetFlags(uint flags, uint activeLimit = 0)
         {
             Limits limits = new Limits();
             limits.basic.flags = flags;
+            limits.basic.activeLimit = activeLimit;
             if (!SetInformationJobObject(handle, 9, ref limits, (uint)Marshal.SizeOf(typeof(Limits))))
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         }
@@ -230,6 +234,10 @@ internal static class DeviceEntry
         }
         public bool Complete()
         {
+            // self 佔唯一 slot：先由 OS 封住新後代，才可安全 drain 一次 snapshot。
+            // 清 kill flag 後仍保留此限制直到 self exit，不能再開 spawn 空窗。
+            Stopwatch cleanupClock = Stopwatch.StartNew();
+            SetFlags(0x2008, 1);
             bool clean = true;
             IntPtr buffer = Marshal.AllocHGlobal(65536);
             try
@@ -242,25 +250,52 @@ internal static class DeviceEntry
                 {
                     int pid = IntPtr.Size == 8 ? (int)Marshal.ReadInt64(buffer, 8 + i * 8) : Marshal.ReadInt32(buffer, 8 + i * 4);
                     if (pid == self) continue;
+                    if (pid <= 0) throw new InvalidOperationException("invalid job PID");
+                    // 一次取得並持有確切 handle；後續查詢與終止不再按 PID 尋找程序。
+                    IntPtr child = OpenProcess(0x100001 | 0x1000, false, (uint)pid);
+                    if (child == IntPtr.Zero)
+                    {
+                        int error = Marshal.GetLastWin32Error();
+                        if (error == 87)
+                        {
+                            // ERROR_INVALID_PARAMETER 也不能盲吞：當下仍查得到 PID 就保守失敗。
+                            bool absent = false;
+                            try { using (Process observed = Process.GetProcessById(pid)) { } }
+                            catch (ArgumentException) { absent = true; }
+                            if (absent) continue;
+                        }
+                        throw new System.ComponentModel.Win32Exception(error);
+                    }
                     try
                     {
-                        using (Process child = Process.GetProcessById(pid))
+                        uint state = WaitForSingleObject(child, 0);
+                        if (state == 0) continue; // 精確 handle 已 signaled，確證自然退出。
+                        if (state != 258) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                        bool belongs;
+                        if (!IsProcessInJob(child, handle, out belongs))
+                            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                        if (!belongs) continue; // PID 重用到 sibling 時，不殺替代程序。
+                        clean = false;
+                        if (!TerminateProcess(child, 1))
                         {
-                            bool belongs;
-                            if (!IsProcessInJob(child.Handle, handle, out belongs))
-                                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-                            if (!belongs || child.HasExited) continue; // PID 若已重用，絕不碰不屬於此 job 的程序。
-                            clean = false;
-                            child.Kill();
-                            if (!child.WaitForExit(5000)) throw new TimeoutException("descendant cleanup");
+                            int error = Marshal.GetLastWin32Error();
+                            uint remaining = (uint)Math.Max(0L, 5000L - cleanupClock.ElapsedMilliseconds);
+                            uint outcome = WaitForSingleObject(child, remaining);
+                            int waitError = outcome == 0xFFFFFFFF ? Marshal.GetLastWin32Error() : 0;
+                            if (outcome != 0)
+                                throw new System.ComponentModel.Win32Exception(error,
+                                    "descendant cleanup wait=" + outcome + " native=" + waitError);
                         }
+                        // 整次 Complete 共用 5000ms，不因 snapshot PID 數量而倍增等待。
+                        uint budget = (uint)Math.Max(0L, 5000L - cleanupClock.ElapsedMilliseconds);
+                        if (WaitForSingleObject(child, budget) != 0) throw new TimeoutException("descendant cleanup");
                     }
-                    catch (ArgumentException) { } // 查詢後已自然退出。
+                    finally { CloseHandle(child); }
                 }
                 // 正常 Main return 前解除 kill flag，避免把 launcher 自己的 exit code 改寫。
                 // 非正常 kill 時此處不會執行，OS 關閉 handle 會清掉整個 owned tree。
-                SetFlags(0);
-                CloseHandle(handle);
+                SetFlags(8, 1);
+                if (!CloseHandle(handle)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                 handle = IntPtr.Zero;
             }
             finally { Marshal.FreeHGlobal(buffer); }
