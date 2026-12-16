@@ -13,6 +13,7 @@ import yaml
 from windows_process_job import WindowsProcessJob
 from opencode_native_lease import probe
 from native_compiler_matrix import check_compiler_matrix
+from native_resolver_checks import check_resolver
 from native_launcher_checks import check_launcher, check_real_cli, check_gateway_bytes
 
 JOB = None
@@ -57,7 +58,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
-    for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi"):
+    for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi", "mise"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--compiler-matrix-only', action='store_true')
     args = parser.parse_args()
@@ -218,6 +219,12 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
             requirements.write_bytes(original_requirements)
         run(installer_args, env, cwd)
         assert requirements.read_bytes() == original_requirements
+        if entry == 'device-access':
+            check_resolver(run, args.mise, args.uv, powershell, production_path, args.dotfiles,
+                           env, root, cwd, source, bin_dir)
+            run(installer_args, env, cwd)
+        else:
+            print('NOT_TESTED=rendered hook resolver success; A lacks required device entry', flush=True)
         launcher = bin_dir / (entry + ".exe")
         assert launcher.is_file()
         # 與 harness bootstrap 不同的空 cache，讓真 launcher 自己重建 source requirements。

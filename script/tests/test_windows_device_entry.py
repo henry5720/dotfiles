@@ -31,6 +31,14 @@ class WindowsDeviceEntryRenderTest(unittest.TestCase):
         self.assertIn('which uv', out)
         self.assertIn('--cd $HOME', out)
 
+    def test_registry_reader_is_explicit_read_only_seam(self):
+        out = self.render(['agent-config'])
+        self.assertTrue(out.lstrip().startswith('param([scriptblock]$ReadRegisteredPath'))
+        self.assertIn('$registered = & $ReadRegisteredPath', out)
+        self.assertIn("GetEnvironmentVariable('Path','Machine')", out)
+        self.assertIn("GetEnvironmentVariable('Path','User')", out)
+        self.assertNotIn('NATIVE_REGISTERED_PATH_FILE', out)
+
     def test_compiles_exact_repository_source_not_interpolated_paths(self):
         out = self.render(['agent-config'])
         encoded = re.search(r"\$script:DeviceEntryCode = T '([^']+)'", out).group(1)

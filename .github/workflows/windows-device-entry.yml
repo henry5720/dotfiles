@@ -22,6 +22,8 @@ on:
       - 'script/tests/windows-device-installer-checks.ps1'
       - 'script/tests/windows-device-compiler-case.ps1'
       - 'script/tests/native_compiler_matrix.py'
+      - 'script/tests/native_resolver_checks.py'
+      - 'script/tests/windows-device-resolver-call.ps1'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:

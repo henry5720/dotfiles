@@ -42,6 +42,7 @@ function Get-Tool($Name, $Url, $Hash, $Exe) {
 $oc = Get-Tool 'opencode-2.5.1' 'https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-windows-x64.zip' '0072544b2a8bc9c8abbd866c7989bf41e70e8ff003b077acec8edbe63e7fe430' 'opencode.exe'
 $ss = Get-Tool 'skillshare-0.38.6' 'https://github.com/runkids/skillshare/releases/download/v0.38.6/skillshare_0.38.6_windows_amd64.zip' '63af5fc4a937d6ffef7da68b43f17d4bc72280a28c55a85fa5e7bebcaa93d27a' 'skillshare.exe'
 $uv = Get-Tool 'uv-0.13.16' 'https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-pc-windows-msvc.zip' '340717c4fb84fe07e4ffe8fa44c2108626992f7a0c8607dfe780ff7cb915c351' 'uv.exe'
+$mise = Get-Tool 'mise-2026.12.10' 'https://github.com/jdx/mise/releases/download/v2026.12.10/mise-v2026.12.10-windows-x64.zip' '90b88ee8a472536d1c13b41060e951d966923f3cc11490c5a5fa49326aa62e00' 'mise.exe'
 $cm = Get-Tool 'chezmoi-2.74.0' 'https://github.com/twpayne/chezmoi/releases/download/v2.74.0/chezmoi_2.74.0_windows_amd64.zip' '13dee2831d371c6ce2ac30fc9ae1aad4f70c68e7d44700f6129fe4b244ee7a95' 'chezmoi.exe'
 & $uv python install --no-registry 3.12.12
 if ($LASTEXITCODE -ne 0) { throw 'Isolated Python install failed' }
@@ -50,5 +51,5 @@ $req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'
 if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source requirements; do not use the old base SHA' }
 $phaseArgs = @()
 if ($CompilerMatrixOnly) { $phaseArgs += '--compiler-matrix-only' }
-& $uv run --quiet --no-project --python '>=3.11' --with-requirements $req python -B (Join-Path $Dotfiles 'script\tests\windows_device_entry_fixture.py') --source $Source --dotfiles $Dotfiles --root $root --uv $uv --opencode $oc --skillshare $ss --chezmoi $cm @phaseArgs
+& $uv run --quiet --no-project --python '>=3.11' --with-requirements $req python -B (Join-Path $Dotfiles 'script\tests\windows_device_entry_fixture.py') --source $Source --dotfiles $Dotfiles --root $root --uv $uv --opencode $oc --skillshare $ss --chezmoi $cm --mise $mise @phaseArgs
 exit $LASTEXITCODE

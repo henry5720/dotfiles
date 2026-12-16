@@ -4,9 +4,14 @@
        helper/C# 是本 repo 固定 source；Root、UV 與 argv 只作資料，不插入程式碼。
        每次 apply 驗 owned hash，無變不重編；不讀私人 services/age、不啟 backend、不改登錄 PATH。
        已有 client 可能繼承舊 PATH；只提示重啟，不替使用者重啟。
+       ReadRegisteredPath 是明確只讀 reader seam，預設讀 Machine/User；隔離測試注入 fixture reader，
+       不讀寫 host registry，也不能把 fixture metadata 稱為實機證據。
        mise which 解析真正 exe，不把依賴 profile/cwd 的 shim 寫進 manifest：
        https://mise.jdx.dev/cli/which.html */ -}}
 {{- if has "agent-config" (splitList " " (includeTemplate "tools-to-install" .)) -}}
+param([scriptblock]$ReadRegisteredPath = {
+    [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+})
 {{ includeTemplate "ps1-winps-modules" . }}
 {{ includeTemplate "ps1-text" . }}
 {{ includeTemplate "ps1-retry" (dict "key" "device-entry" "home" .chezmoi.homeDir) }}
@@ -15,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 try {
 {{ includeTemplate "windows-device-installer.ps1" . }}
     $script:DeviceEntryCode = T '{{ includeTemplate "windows-device-launcher.cs" . | b64enc }}'
-    $registered = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    $registered = & $ReadRegisteredPath
     $originalPath = $env:Path
     try {
         $env:Path = $originalPath + ';' + $registered
