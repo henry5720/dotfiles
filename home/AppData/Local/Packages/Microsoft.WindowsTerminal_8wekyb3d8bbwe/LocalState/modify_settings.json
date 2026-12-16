@@ -1,9 +1,13 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- /*
 Windows Terminal(Store 版)的 settings.json:只管兩個值,其餘照 Terminal 自己寫的保留(spec #254)。
-  1. defaultProfile = profiles.list 裡 source 是 Windows.Terminal.PowershellCore 的那個設定檔的 guid。
-     guid 不寫死:Terminal 文件的 UUIDv5 公式算出來的跟實機的 dynamic profile 對不上。
-     找不到(pwsh 裝了但 Terminal 還沒開過)就不改,免得指到不存在的設定檔。
+  1. defaultProfile 優先保留仍有效的 PowerShell Core 設定檔(#474)，不從名稱、hidden 或順序猜版本。
+     候選限 source 精確為 Windows.Terminal.PowershellCore，guid 是帶大括號或裸寫的標準 GUID。
+     比較時忽略大小寫與大括號，去重；保留現 default 時不為統一拼法而改原字串。
+     現 default 無效才選候選中實際存在的 Terminal preferred GUID；沒有 preferred 時只選唯一候選。
+     零個或多個不明候選就不改 default，只修字型。preferred 常數來自上游 PowershellCoreProfileGenerator.cpp，
+     不是從版本或顯示名猜的 GUID：https://github.com/microsoft/terminal/blob/92c041652afab00b070b17a977a00b3629a040c8/src/cascadia/TerminalSettingsModel/PowershellCoreProfileGenerator.cpp#L289-L291
+     基底裝 PowerShell 7，但這個 selector 不查 executable，不能從 profile metadata 保證版本 7。
   2. profiles.defaults.font.face = Hack Nerd Font(字型本身照 docs/how-to/fonts.md 手動裝)。
 兩個值都已經對時原樣輸出 stdin:不經過 toPrettyJson,key 順序、註解、縮排都不動,
 Terminal 自己改寫過檔案後 chezmoi diff 仍是空的。要改時才解析再輸出,這時註解會消失、key 照字母排。
@@ -20,11 +24,31 @@ profiles 是舊格式(直接是設定檔清單)時沒有 defaults 可以設,原�
 {{-   if not (kindIs "map" $profiles) -}}
 {{-     .chezmoi.stdin -}}
 {{-   else -}}
-{{-     $pwsh := "" -}}
+{{-     $guidBody := "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" -}}
+{{-     $guidPattern := printf "^(%s|[{]%s[}])$" $guidBody $guidBody -}}
+{{-     $candidates := dict -}}
 {{-     range (get $profiles "list" | default list) -}}
 {{-       if and (kindIs "map" .) (eq (get . "source" | toString) "Windows.Terminal.PowershellCore") -}}
-{{-         $pwsh = get . "guid" | toString -}}
+{{-         $guid := get . "guid" -}}
+{{-         if and (kindIs "string" $guid) (regexMatch $guidPattern (lower $guid)) -}}
+{{-           $key := lower $guid | trimPrefix "{" | trimSuffix "}" -}}
+{{-           $_ := set $candidates $key true -}}
+{{-         end -}}
 {{-       end -}}
+{{-     end -}}
+{{-     $current := get $settings "defaultProfile" -}}
+{{-     $currentKey := "" -}}
+{{-     if and (kindIs "string" $current) (regexMatch $guidPattern (lower $current)) -}}
+{{-       $currentKey = lower $current | trimPrefix "{" | trimSuffix "}" -}}
+{{-     end -}}
+{{-     $preferred := "574e775e-4f2a-5b96-ac1e-a2962a402336" -}}
+{{-     $pwsh := "" -}}
+{{-     if hasKey $candidates $currentKey -}}
+{{-       $pwsh = $current -}}
+{{-     else if hasKey $candidates $preferred -}}
+{{-       $pwsh = printf "{%s}" $preferred -}}
+{{-     else if eq (len $candidates) 1 -}}
+{{-       range $guid, $_ := $candidates }}{{ $pwsh = printf "{%s}" $guid }}{{ end -}}
 {{-     end -}}
 {{-     $face := "" -}}
 {{-     $defaults := get $profiles "defaults" -}}
