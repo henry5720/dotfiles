@@ -47,4 +47,6 @@ Linux、macOS、Termux 的兩個名稱仍是 `.local/bin` symlink，指向 agent
 
 自訂 source 位置只接受安裝端明確傳入的絕對 `SourceRoot`，並驗 `skills/<entry>/scripts/<entry>` 與共用 requirements。後續沿用 owned manifest 的已知 Root；不掃 cwd、不猜 Unix `.config`，也不新增 per-machine MCP override 或另一個全域設定欄位。需要換 Root 時由維護者重新生成，不直接編輯同名 JSON。
 
+正常收尾若仍有 owned helper，launcher 會封住新後代並清理既有後代。等待上限是**每輪 `Complete()` 共用 5000ms**，不是每個 PID 各等 5 秒；`Main` 的錯誤處理可能再呼叫一輪，因此故障路徑最多兩輪等待預算約 10 秒，不是整個 launcher 一律 5 秒。若第二輪也失敗，可能以 .NET 未處理例外退出，不能保證都是 exit 127。fixture 在 finally 收回測試 process 的證據，不能倒推 production 自行收淨。
+
 取消選裝工具不會自動刪未知檔案或停止正在使用的 process。
