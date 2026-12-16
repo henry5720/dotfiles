@@ -37,6 +37,27 @@ class E2EPlatformTest(unittest.TestCase):
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertEqual(json.loads(p.stdout)["chezmoi"]["arch"], image)
 
+    def test_ubuntu_build_uses_the_probed_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            capture = Path(tmp) / "Dockerfile"
+            p = self.run_shell(self.mock() +
+                               'TARGET=ubuntu; prepare_target >&2; '
+                               f'CAPTURE={capture}; '
+                               'docker() { if [ "$1" = build ]; then cp /dev/stdin "$CAPTURE"; fi; }; '
+                               'make_fixtures() { :; }; setup_ubuntu; echo "$BASE_IMAGE"')
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("FROM " + p.stdout.strip(), capture.read_text().splitlines())
+
+    def test_source_preserves_shell_options_and_does_not_call_docker(self):
+        p = subprocess.run(["bash", "-c",
+                            'before=$-; pipefail=$(set -o | grep "^pipefail"); '
+                            'docker() { echo "unexpected docker" >&2; return 99; }; '
+                            'source "$1/script/tests/e2e.sh"; '
+                            '[ "$before" = "$-" ] && [ "$pipefail" = "$(set -o | grep "^pipefail")" ]',
+                            "test", str(ROOT)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("unexpected docker", p.stderr)
+
     def test_termux_selects_native_tag(self):
         p = self.run_shell(self.mock() +
                            'TARGET=termux; prepare_target >&2; echo "$BASE_IMAGE"')
@@ -51,11 +72,25 @@ class E2EPlatformTest(unittest.TestCase):
         self.assertNotIn("DOCKER run", p.stderr)
         self.assertNotIn("DOCKER build", p.stderr)
 
-    def test_termux_non_runnable_is_unsupported(self):
-        p = self.run_shell(self.mock(run_rc=255) +
+    def test_termux_exec_format_error_is_unsupported(self):
+        p = self.run_shell(self.mock(runtime="'exec /entrypoint.sh: exec format error'", run_rc=255) +
                            'TARGET=termux; prepare_target; exit $?')
         self.assertEqual(p.returncode, 77, p.stderr + p.stdout)
-        self.assertIn("unsupported", p.stdout + p.stderr)
+        self.assertIn("exec format error", p.stderr)
+        self.assertIn("unsupported", p.stdout)
+
+    def test_termux_runtime_errors_are_fail_not_unsupported(self):
+        for rc, output in [(255, "aarch64"),
+                           (255, "permission denied"),
+                           (125, "Cannot connect to the Docker daemon"),
+                           (127, "exec /entrypoint.sh: no such file or directory"),
+                           (1, "bootstrap failed")]:
+            with self.subTest(rc=rc, output=output):
+                p = self.run_shell(self.mock(runtime=repr(output), run_rc=rc) +
+                                   'TARGET=termux; prepare_target; exit $?')
+                self.assertEqual(p.returncode, 1, p.stderr + p.stdout)
+                self.assertIn(output, p.stderr)
+                self.assertNotIn("unsupported", p.stdout)
 
     def test_pull_failure_is_failure_not_unsupported(self):
         p = self.run_shell('docker() { if [ "$1" = info ]; then echo aarch64; '

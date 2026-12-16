@@ -28,7 +28,8 @@
 # 要加選裝工具:TOOL_CHECK 加一行,再決定 scenario_ubuntu 裡勾不勾(TOOLS_FIRST／check_no_tool)。
 # step  = 前提步驟,失敗就整個停(後面的檢查沒有意義)
 # check = 檢查項目,失敗會記下來、印出輸出,繼續跑下一項
-set -uo pipefail
+# source 只載入測試函式與資料,不要改呼叫者的 shell options。
+if [[ "${BASH_SOURCE[0]}" = "$0" ]]; then set -uo pipefail; fi
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 TARGET=${1:-ubuntu}
@@ -313,8 +314,12 @@ prepare_target() {
   fi
   if ! runtime=$(docker run --rm "$BASE_IMAGE" bash -lc 'uname -m' 2>&1); then
     printf '%s\n' "$runtime" >&2
-    red "== unsupported:$BASE_IMAGE 無法原生執行,尚未建置"
-    [ "$TARGET" = termux ] && return 77
+    # exit 255 本身不能證明架構問題:daemon、權限或 bootstrap 壞掉仍應算 fail。
+    if [ "$TARGET" = termux ] && grep -Eq '(^|: )exec format error([[:space:]]|$)' <<<"$runtime"; then
+      red "== unsupported:$BASE_IMAGE 回報 exec format error,尚未建置"
+      return 77
+    fi
+    red "✗ $BASE_IMAGE 執行探測失敗,尚未建置"
     return 1
   fi
   runtime=$(normalize_arch "$(printf '%s\n' "$runtime" | tail -n1)")
