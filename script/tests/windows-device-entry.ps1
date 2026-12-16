@@ -49,7 +49,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Isolated Python install failed' }
 $env:UV_PYTHON_DOWNLOADS = 'never'
 $req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'
 if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source requirements; do not use the old base SHA' }
-$gitExe = (Get-Command git.exe -CommandType Application -ErrorAction Stop).Source
+$gitExe = @(Get-Command git.exe -CommandType Application -ErrorAction Stop)[0].Source
 $phaseArgs = @()
 if ($CompilerMatrixOnly) { $phaseArgs += '--compiler-matrix-only' }
 if ($JobLimitPrototypeOnly) { $phaseArgs += '--job-limit-prototype-only' }
