@@ -42,6 +42,7 @@ docs/                           文件（見 README 的文件索引）
   [skill](https://github.com/henry5720/agent-config/blob/main/docs/skills/README.md)、[MCP](https://github.com/henry5720/agent-config/blob/main/docs/mcp/README.md)。
 - Windows 主機也用這個 repo，只部署 `home/.chezmoiignore` Windows 段白名單上的檔案、只跑 `.ps1` 腳本，見[Windows 主機](how-to/windows.md)；
   為什麼這樣分見 [Wayfinder: Windows 側交給 chezmoi（PowerShell、WSL、Windows Terminal）](https://github.com/henry5720/dotfiles/issues/167)。
+- Windows 選裝 `cua-driver` 由安裝腳本把官方 ZIP 完整解壓到 `%LOCALAPPDATA%\Programs\Cua\dotfiles-driver\releases\<version>-windows-<arch>`，`current.json` 只記選用版本與架構；不改官方目錄、PATH 或常駐程序。更新與 locator 約定見 [Cua Driver](tools/cua-driver.md)。
 - chezmoi 本身的日常用法照官方 [daily operations](https://www.chezmoi.io/user-guide/daily-operations/)。
 
 ## fork 前要改什麼

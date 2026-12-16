@@ -55,6 +55,7 @@ CHROME_PLUGIN = "chrome-devtools-mcp@claude-plugins-official"
 WINDOWS_SCRIPTS = {
     ".chezmoiscripts/install-packages-windows.ps1",
     ".chezmoiscripts/install-mise.ps1",
+    ".chezmoiscripts/install-cua-driver.ps1",
     # 官方 install.ps1 裝的 coding agent(claude #316、codex #317,#334 併成一支照表跑);沒勾時渲染成空的,chezmoi 不跑,但仍是 managed
     ".chezmoiscripts/install-official.ps1",
     # agent-config(#321):官方 install.ps1 裝 skillshare、init;config 釘的兩段變了就 sync
@@ -114,7 +115,7 @@ WINDOWS_LEAN = ["starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch"]
 WINDOWS_FULL = {"starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch",
                 "gh", "cloudflared", "ttyd", "ffmpeg", "node", "uv", "herdr", "bottom", "snapclient", "tailscale",
                 "headless-chrome", "playwright-cli", "claude", "codex", "opencode", "agent-config", "codegraph",
-                "wakatime", "windows-mcp", "pi"}
+                "wakatime", "windows-mcp", "pi", "cua-driver"}
 # 官方 install.ps1 裝的 coding agent:勾選名 -> (官方腳本網址, 官方裝的位置)。位置是官方文件／installer 寫的,
 # claude:code.claude.com/docs/en/setup;codex:chatgpt.com/codex/install.ps1 的 $defaultVisibleBinDir
 OFFICIAL_INSTALLERS = {
@@ -596,6 +597,7 @@ class WindowsDeployTest(unittest.TestCase):
     # ===============================================================
     # 會裝東西的六支、各自的重試 key(跟 sh 版同名)、讓它渲染得出東西的勾選
     RETRY_SCRIPTS = {
+        "run_onchange_after_install-cua-driver.ps1.tmpl": ("install-cua-driver", ["cua-driver"]),
         "run_onchange_before_install-packages-windows.ps1.tmpl": ("install-packages-windows", []),
         "run_onchange_after_install-mise.ps1.tmpl": ("install-mise", []),
         "run_onchange_after_install-official.ps1.tmpl": ("install-official", ["claude", "codex"]),

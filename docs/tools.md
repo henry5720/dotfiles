@@ -9,7 +9,7 @@
 shell 日常      zsh  starship  eza  fzf  bat  ripgrep  vim  fastfetch  btop  bottom  mise
 入口與連線      tailscale  openssh-server  cloudflared  code-server  ttyd  gh
 coding agent    herdr  claude  codex  opencode  pi  agent-config
-agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-mcp
+agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-mcp  cua-driver
 其他            ffmpeg  snapserver  snapclient  wakatime  earlyoom
 自寫指令        tools  ai-profile  ttyd-serve  playwright-extension-attach  remote-access
                 codegraph-setup-repo  voice-out  voice-out-speak
@@ -73,6 +73,7 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | node | Node LTS，給要 Node 的工具 | [mise 的 Node](https://mise.jdx.dev/lang/node.html) |
 | uv | Python 套件與專案管理 | [uv](https://docs.astral.sh/uv/) |
 | windows-mcp | 讓 agent 操作 Windows 桌面的 MCP server，只裝在 Windows 主機 | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) |
+| cua-driver | Windows 的 Cua Driver，只安裝、不自動啟動或改 agent 設定 | [Cua Driver](tools/cua-driver.md) |
 
 ## 其他
 

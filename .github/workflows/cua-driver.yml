@@ -1,0 +1,88 @@
+# 只在 GitHub-hosted runner 的暫存目錄驗官方 ZIP，不安裝或執行 Driver，也不改 trust store。
+name: Cua Driver
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cua-driver.yml'
+      - 'home/**'
+      - 'script/tests/test_cua_driver.py'
+      - 'script/tests/cua-driver-cases.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fixture-cases:
+    name: 安裝失敗與重跑 fixture (PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 在 runner temp 放 chezmoi，測試不部署家目錄
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'cua-test-tools'
+          New-Item -ItemType Directory $tools | Out-Null
+          Invoke-WebRequest https://github.com/twpayne/chezmoi/releases/download/v2.74.2/chezmoi_2.74.2_windows_amd64.zip -OutFile "$tools/chezmoi.zip"
+          Expand-Archive "$tools/chezmoi.zip" $tools
+          $tools | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: 跑真實安裝控制流程，外部 I/O 用 fixture
+        shell: pwsh
+        env:
+          CUA_TEST_POWERSHELL: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+        run: python -m unittest script/tests/test_cua_driver.py -v
+
+  artifact-signatures:
+    name: 官方 ZIP 完整性與 Authenticode (PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: 核對固定版本的兩架構 ZIP 與六支 exe 簽章
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ". '{0}'"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $version = '0.73.7'
+          $hashes = @{
+            'x86_64' = 'd8a984cfad3207abab60fdf80e14b9aeefb81f7676d6f71941611efa264abf7c'
+            'arm64' = '7f69ba4c47dfbd23951e7fb568b865aad355e9235172a1557a8b703a0319dfe0'
+          }
+          $root = Join-Path $env:RUNNER_TEMP ('cua-driver-signatures-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory $root | Out-Null
+          try {
+            foreach ($arch in @('x86_64', 'arm64')) {
+              $asset = "cua-driver-rs-$version-windows-$arch.zip"
+              $url = "https://github.com/trycua/cua/releases/download/cua-driver-rs-v$version/$asset"
+              $zip = Join-Path $root $asset
+              Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+              $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+              Write-Host "version=$version asset=$asset url=$url sha256=$actual"
+              if ($actual -ne $hashes[$arch]) { throw "SHA256 mismatch: $asset" }
+              $expanded = Join-Path $root $arch
+              Expand-Archive -LiteralPath $zip -DestinationPath $expanded
+              $package = Join-Path $expanded "cua-driver-rs-$version-windows-$arch"
+              $executables = @(Get-ChildItem -LiteralPath $package -Recurse -File -Filter '*.exe')
+              $expected = @('cua-cursor-theme.exe', 'cua-driver-uia.exe', 'cua-driver.exe')
+              if ($executables.Count -ne 3 -or (Compare-Object $expected @($executables.Name | Sort-Object))) {
+                throw "Unexpected executable inventory: $asset"
+              }
+              foreach ($exe in $executables) {
+                $signature = Get-AuthenticodeSignature -LiteralPath $exe.FullName
+                $signer = $signature.SignerCertificate
+                Write-Host "version=$version arch=$arch file=$($exe.Name) status=$($signature.Status) signer=$($signer.Subject) thumbprint=$($signer.Thumbprint)"
+                if ($signature.Status -ne 'Valid' -or -not $signer -or $signer.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne 'Cua AI, Inc.') {
+                  throw "Authenticode verification failed: $arch/$($exe.Name)"
+                }
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+          }
