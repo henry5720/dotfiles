@@ -17,6 +17,8 @@ on:
       - 'script/tests/windows_device_entry_fixture.py'
       - 'script/tests/windows_process_job.py'
       - 'script/tests/opencode_native_lease.py'
+      - 'script/tests/native_launcher_checks.py'
+      - 'script/tests/compile-windows-device-entry.ps1'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:

@@ -17,6 +17,8 @@ class WindowsProcessJob:
             "CreateToolhelp32Snapshot": ([w.DWORD, w.DWORD], w.HANDLE),
             "OpenThread": ([w.DWORD, w.BOOL, w.DWORD], w.HANDLE),
             "ResumeThread": ([w.HANDLE], w.DWORD),
+            "OpenProcess": ([w.DWORD, w.BOOL, w.DWORD], w.HANDLE),
+            "WaitForSingleObject": ([w.HANDLE, w.DWORD], w.DWORD),
         }
         for name, (args, result) in signatures.items():
             fn = getattr(self.k, name)
@@ -85,6 +87,19 @@ class WindowsProcessJob:
             raise RuntimeError("Suspended process has no primary thread")
         finally:
             self.k.CloseHandle(snapshot)
+
+    def watch(self, pid):
+        handle = self.k.OpenProcess(0x100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return handle
+
+    def wait_gone(self, handle, timeout_ms=10000):
+        try:
+            if self.k.WaitForSingleObject(handle, timeout_ms) != 0:
+                raise RuntimeError("Owned child did not exit after launcher cancellation")
+        finally:
+            self.k.CloseHandle(handle)
 
     def terminate(self):
         if not self.k.TerminateJobObject(self.handle, 1):

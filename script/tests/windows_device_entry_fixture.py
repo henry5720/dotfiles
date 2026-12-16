@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 from windows_process_job import WindowsProcessJob
 from opencode_native_lease import probe
+from native_launcher_checks import check_launcher, check_real_cli
 
 JOB = None
 
@@ -147,12 +148,28 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
             (config_dir / "opencode.json").write_bytes(raw_config)
         assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Bridge unexpectedly launched backend"
         entry = portable["command"]
-        launcher = bin_dir / (entry + ".cmd")
-        launcher.write_text(render(args, env, root, source, entry), encoding="utf-8", newline="\r\n")
-        result = probe(JOB, run, args.opencode, env, cwd, root, "raw-cmd")
+        # 最小 offline probe：同一個已存在 UV 路徑，只測 batch 讀取，不啟 UV、不改 codepage。
+        assert args.uv.is_file()
+        cmd = str(Path(env["SYSTEMROOT"]) / "System32/cmd.exe")
+        run([cmd, "/d", "/c", "chcp"], env, cwd)
+        path_probe = bin_dir / "native-path-probe.cmd"
+        path_probe.write_text('@echo off\nif exist "' + str(args.uv) + '" (exit /b 0) else (exit /b 127)\n',
+                              encoding="utf-8", newline="\r\n")
+        cmd_signal = run([cmd, "/d", "/c", path_probe.name], env, bin_dir, check=False)
+        print("CMD_PATH_SIGNAL=" + json.dumps({"python_exists": True, "batch_encoding": "utf-8",
+                                               "exit": cmd_signal["exit"]}), flush=True)
+        # 用既有 WinPS5.1 編譯固定 repo source，路徑只進 manifest data，不拼程式碼。
+        powershell = str(Path(env["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+        run([powershell, "-NoProfile", "-NonInteractive", "-File",
+             str(args.dotfiles / "script/tests/compile-windows-device-entry.ps1"), "-Uv", str(args.uv),
+             "-SourceRoot", str(source), "-Destination", str(bin_dir), "-Entries", entry], env, cwd)
+        launcher = bin_dir / (entry + ".exe")
+        assert launcher.is_file()
+        # 與 harness bootstrap 不同的空 cache，讓真 launcher 自己重建 source requirements。
+        env["UV_CACHE_DIR"] = str(root / "launcher cold cache")
+        result = probe(JOB, run, args.opencode, env, cwd, root, "raw-native-exe")
         if result["exit"] or not is_connected(result["stdout"]):
-            print("RED=CMD_NATIVE_SPAWN_NOT_PROVEN; no automatic fallback or deployment")
-            raise RuntimeError("OpenCode .cmd candidate did not complete MCP connection")
+            raise RuntimeError("Native exe did not complete MCP connection; no deployment")
         methods = [json.loads(line)["method"] for line in Path(env["NATIVE_MCP_WIRE"]).read_text().splitlines()]
         assert "initialize" in methods and "tools/list" in methods, methods
         rows = [json.loads(line) for line in Path(env["NATIVE_MCP_LOG"]).read_text().splitlines()]
@@ -161,6 +178,16 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         assert starts and all(r["argv"] == ["serve", "--transport", "stdio"] for r in starts), rows
         assert all(r["pid"] in exits for r in starts), "Backend did not close normally"
         print("GREEN=OPENCODE_INITIALIZE_TOOLS_LIST_EXIT; prototype only, not deployment")
+        expected_entries = ["remote-access"]
+        if (source / "skills/device-access/scripts/device-access").is_file():
+            expected_entries.append("device-access")
+        else:
+            print("NOT_TESTED=device-access; absent from this fixed A candidate", flush=True)
+        for name in expected_entries:
+            exe = bin_dir / (name + ".exe")
+            assert exe.is_file(), "Required compatibility launcher missing: " + name
+            check_real_cli(run, exe, services_file, env, cwd)
+            check_launcher(JOB, run, exe, source, env, cwd)
     finally:
         JOB.close()
 
