@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $TestHome = Join-Path $Root 'home'
 $env:LOCALAPPDATA = Join-Path $Root 'local'
+if ($Case -eq 'path-spelling') { $env:LOCALAPPDATA = Join-Path $env:LOCALAPPDATA '.' }
 New-Item -ItemType Directory -Force $TestHome, $env:LOCALAPPDATA | Out-Null
 $managed = Join-Path $env:LOCALAPPDATA 'Programs\Cua\dotfiles-driver'
 $package = Join-Path $managed 'releases\0.73.7-windows-x86_64'
@@ -59,6 +60,14 @@ function Expand-Archive {
     $dir = Join-Path $DestinationPath 'cua-driver-rs-0.73.7-windows-x86_64'
     New-FixturePackage $dir
     if ($Case -eq 'missing-exe') { Remove-Item (Join-Path $dir 'cua-driver-uia.exe') }
+    if ($Case -eq 'nested-package') {
+        New-Item -ItemType Directory (Join-Path $dir 'nested') | Out-Null
+        Move-Item (Join-Path $dir 'cua-driver.exe') (Join-Path $dir 'nested')
+    }
+    if ($Case -eq 'directory-as-file') {
+        Remove-Item (Join-Path $dir 'LICENSE')
+        New-Item -ItemType Directory (Join-Path $dir 'LICENSE') | Out-Null
+    }
 }
 function Get-AuthenticodeSignature {
     param($LiteralPath, $ErrorAction)
@@ -86,7 +95,7 @@ $body = 'try {' + "`n" + '    $official =' + $parts[1]
 $body = $body -replace '(?m)^exit 0\s*$', ''
 . ([scriptblock]::Create($body))
 if ($Case -eq 'repeat') { . ([scriptblock]::Create($body)) }
-$success = @('fresh', 'missing', 'directory-only', 'installed', 'repeat') -contains $Case
+$success = @('fresh', 'missing', 'directory-only', 'installed', 'repeat', 'path-spelling') -contains $Case
 $summary = Join-Path $TestHome '.local\state\dotfiles\install-failed'
 $retry = Join-Path $TestHome '.local\state\dotfiles\retry\install-cua-driver'
 if ($success) {
@@ -105,6 +114,12 @@ if ($success) {
     if ((($Case -eq 'junction-blocked') -or ($Case -eq 'official-broken')) -and $script:downloads -ne 0) { throw 'Unexpected reinstall of existing official Driver' }
 }
 if (-not $success -and [IO.File]::ReadAllText($pointer) -ne $old) { throw 'Old pointer changed' }
+if (-not $success -and $Case -ne 'installed-corrupt' -and (Test-Path -LiteralPath $package)) {
+    throw 'Unverified package was published'
+}
+if (@('bad-hash', 'missing-exe', 'nested-package', 'directory-as-file', 'bad-signature', 'wrong-signer') -contains $Case) {
+    if ($script:versions -ne 0) { throw 'Unverified package was executed' }
+}
 if ([IO.File]::ReadAllText($oldExe) -ne 'old-driver') { throw 'Old release changed' }
 if (@(Get-ChildItem $managed -Filter '.stage-*').Count -ne 0) { throw 'Staging directory leaked' }
 Write-Host "PASS $Case downloads=$script:downloads signatures=$script:signatures versions=$script:versions"

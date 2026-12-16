@@ -241,13 +241,13 @@ function Get-CuaDriverVersion([string]$exe) {
 }
 
 function Assert-CuaDriverPackage([string]$directory, [string]$version) {
-    $files = @(Get-ChildItem -LiteralPath $directory -Recurse -File -ErrorAction Stop)
+    $files = @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)
     $expected = @('cua-cursor-theme.exe', 'cua-driver-uia.exe', 'cua-driver.exe', 'cua_driver_abi.h', 'cua_driver_node_runtime.node', 'cua_driver_sdk.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
     if ($files.Count -ne $expected.Count -or (Compare-Object ($expected | Sort-Object) @($files.Name | Sort-Object))) {
         throw 'Unexpected Driver package inventory'
     }
     foreach ($file in $files) {
-        if ($file.DirectoryName -ne $directory -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Unexpected nested file or reparse point in Driver package'
         }
         if ($file.Extension -eq '.exe') {

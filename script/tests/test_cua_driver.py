@@ -64,9 +64,10 @@ class CuaDriverTest(unittest.TestCase):
     def test_parser_and_fixture_cases(self):
         rendered = self.root / 'rendered.ps1'
         rendered.write_text(self.render(), encoding='ascii')
-        for case in ('fresh', 'repeat', 'missing', 'official', 'official-broken', 'directory-only', 'junction-blocked',
+        for case in ('fresh', 'repeat', 'path-spelling', 'missing', 'official', 'official-broken', 'directory-only', 'junction-blocked',
                      'installed', 'installed-corrupt', 'download-fails', 'bad-hash', 'extract-fails',
-                     'missing-exe', 'bad-signature', 'wrong-signer', 'version-fails', 'wrong-version'):
+                     'missing-exe', 'nested-package', 'directory-as-file', 'bad-signature',
+                     'wrong-signer', 'version-fails', 'wrong-version'):
             with self.subTest(case=case):
                 run = subprocess.run([
                     POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',

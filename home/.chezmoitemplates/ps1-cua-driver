@@ -1,6 +1,7 @@
 {{- /* #466：只下載、核對官方 ZIP，完整解壓到自己的版本目錄；不借用或裁切官方 installer。
        驗簽先於執行 --version；既有官方版只檢查能否執行，不改檔、不升級。
        current.json 只存 version、arch，驗證完成才原子替換；locator 必須自己組路徑並驗 executable。
+       只列直接子項並拒絕目錄，不比較 DirectoryName 字串：WinPS 5.1 的 8.3 路徑可能展開成長路徑。
        PowerShell 5.1，渲染只含 ASCII。函式留在同一模組，測試只替換外部 I/O。 */ -}}
 function Get-CuaDriverVersion([string]$exe) {
     $global:LASTEXITCODE = 0
@@ -12,13 +13,13 @@ function Get-CuaDriverVersion([string]$exe) {
 }
 
 function Assert-CuaDriverPackage([string]$directory, [string]$version) {
-    $files = @(Get-ChildItem -LiteralPath $directory -Recurse -File -ErrorAction Stop)
+    $files = @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)
     $expected = @('cua-cursor-theme.exe', 'cua-driver-uia.exe', 'cua-driver.exe', 'cua_driver_abi.h', 'cua_driver_node_runtime.node', 'cua_driver_sdk.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
     if ($files.Count -ne $expected.Count -or (Compare-Object ($expected | Sort-Object) @($files.Name | Sort-Object))) {
         throw 'Unexpected Driver package inventory'
     }
     foreach ($file in $files) {
-        if ($file.DirectoryName -ne $directory -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Unexpected nested file or reparse point in Driver package'
         }
         if ($file.Extension -eq '.exe') {
