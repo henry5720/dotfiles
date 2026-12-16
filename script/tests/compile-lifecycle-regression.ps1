@@ -19,7 +19,10 @@ $barrier=@'
 foreach($case in @('red','candidate')) {
     $code=if($case -eq 'red'){$old}else{$current}
     if(($code.Split(@($point),[StringSplitOptions]::None)).Count -ne 2){throw 'Snapshot insertion point not unique'}
-    $script:DeviceEntryCode=$code.Replace($point,($barrier+"`n"+$point))
+    $before='                if (!QueryInformationJobObject(handle, 3, buffer, 65536, IntPtr.Zero))'
+    if(($code.Split(@($before),[StringSplitOptions]::None)).Count -ne 2){throw 'Prequery insertion not unique'}
+    $prepare='                using(var prepare=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepare")) using(var prepared=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepared")) { prepare.Set(); if(!prepared.WaitOne(10000)) throw new TimeoutException("regression prepare"); }'
+    $script:DeviceEntryCode=$code.Replace($before,($prepare+"`n"+$before)).Replace($point,($barrier+"`n"+$point))
     $catchPoint='            // 不把可能含使用者參數的 exception message 印進協定 stdout。'
     if(($code.Split(@($catchPoint),[StringSplitOptions]::None)).Count -ne 2){throw 'Diagnostic insertion not unique'}
     $script:DeviceEntryCode=$script:DeviceEntryCode.Replace($catchPoint, '            Console.Error.WriteLine("REGRESSION_DIAGNOSTIC=" + error.ToString());')

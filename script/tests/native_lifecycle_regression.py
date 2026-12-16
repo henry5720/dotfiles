@@ -12,15 +12,24 @@ from pathlib import Path
 k=ctypes.WinDLL('kernel32',use_last_error=True)
 k.OpenEventW.argtypes=[w.DWORD,w.BOOL,w.LPCWSTR];k.OpenEventW.restype=w.HANDLE
 k.SetEvent.argtypes=[w.HANDLE];k.WaitForSingleObject.argtypes=[w.HANDLE,w.DWORD]
+k.OpenProcess.argtypes=[w.DWORD,w.BOOL,w.DWORD];k.OpenProcess.restype=w.HANDLE
+k.CloseHandle.argtypes=[w.HANDLE]
 token=os.environ['LIFECYCLE_BARRIER']
 def event(s):return k.OpenEventW(0x1f0003,False,token+s)
 if sys.argv[1]=='entry':
- p=subprocess.Popen([sys.executable,__file__,'helper'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ p=subprocess.Popen([sys.executable,__file__,'helper',str(os.getpid()),str(os.getppid())],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  assert k.WaitForSingleObject(event('ready'),10000)==0
  sys.exit(0)
 if sys.argv[1]=='helper':
+ handles=[k.OpenProcess(0x100000,False,int(pid)) for pid in sys.argv[2:]]
+ assert all(handles)
  Path(os.environ['LIFECYCLE_IDS']).write_text(json.dumps({'helper':os.getpid()}))
  k.SetEvent(event('ready'))
+ assert k.WaitForSingleObject(event('prepare'),10000)==0
+ for h in handles:
+  assert k.WaitForSingleObject(h,10000)==0
+  k.CloseHandle(h)
+ k.SetEvent(event('prepared'))
  assert k.WaitForSingleObject(event('snapshot'),10000)==0
  try:
   p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -50,7 +59,7 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
             directory=root/('lifecycle-'+case)
             (directory/'remote-access.json').write_text(json.dumps({'version':1,'uv':str(uv),'source':str(source),'entry':'remote-access'}),encoding='utf-8')
             token='Local\\late-descendant-'+uuid.uuid4().hex
-            events={s:k.CreateEventW(None,True,False,token+s) for s in ('ready','snapshot','resume','done','stop')}
+            events={s:k.CreateEventW(None,True,False,token+s) for s in ('ready','prepare','prepared','snapshot','resume','done','stop')}
             assert all(events.values())
             ids=root/(case+'-late.json')
             proc=job.popen([str(directory/'remote-access.exe')],env={**env,'LIFECYCLE_BARRIER':token,'LIFECYCLE_IDS':str(ids)},cwd=cwd,
