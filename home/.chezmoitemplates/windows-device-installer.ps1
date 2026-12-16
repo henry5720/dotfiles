@@ -80,9 +80,12 @@ function Invoke-DeviceEntryProbe($Executable, $Argument) {
         return $text
     } finally { $process.Dispose() }
 }
-function Publish-DeviceEntryFile($Source, $Target) {
-    if (Test-Path -LiteralPath $Target) { [IO.File]::Replace($Source, $Target, $null) }
-    else { [IO.File]::Move($Source, $Target) }
+function Publish-DeviceEntryFile {
+    param($Source, $Target)
+    if (Test-Path -LiteralPath $Target) {
+        $backup = $Source + '.replaced-' + [Guid]::NewGuid().ToString('N')
+        [IO.File]::Replace($Source, $Target, $backup)
+    } else { [IO.File]::Move($Source, $Target) }
 }
 function Read-DeviceEntryOwner($Directory, [switch]$SkipFiles) {
     $path = Join-Path $Directory 'device-entry-owned.json'
@@ -153,7 +156,7 @@ function Complete-DeviceEntryRecovery($Directory) {
                 if ($current -cne $previous) {
                     $restore = Join-Path $recovery ('restore-' + $name)
                     Copy-Item -LiteralPath $backup -Destination $restore
-                    if ($current) { [IO.File]::Replace($restore, $target, $null) } else { [IO.File]::Move($restore, $target) }
+                    if ($current) { [IO.File]::Replace($restore, $target, ($restore + '.displaced-' + [Guid]::NewGuid().ToString('N'))) } else { [IO.File]::Move($restore, $target) }
                 }
             } elseif ($current) {
                 [IO.File]::Delete($target)

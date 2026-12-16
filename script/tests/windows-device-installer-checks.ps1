@@ -24,9 +24,12 @@ function Snapshot([switch]$Times) {
     }
     return ($result | ConvertTo-Json -Compress)
 }
-function Reject([scriptblock]$Call) {
+function Reject([scriptblock]$Call, [string]$Reason = '.') {
     $failed = $false
-    try { $null = & $Call } catch { $failed = $true; Write-Host ('EXPECTED_REJECTION=' + $_.Exception.Message) }
+    try { $null = & $Call } catch {
+        if ($_.Exception.Message -notmatch $Reason) { throw ('Wrong rejection reason: ' + $_.Exception.Message) }
+        $failed = $true; Write-Host ('EXPECTED_REJECTION=' + $_.Exception.Message)
+    }
     if (-not $failed) { throw 'Expected explicit installer failure' }
 }
 function Assert-Guard {
@@ -94,7 +97,8 @@ try {
         $unknown = Join-Path $case $conflict
         [IO.File]::WriteAllText($unknown, '{"owner":"someone-else","keep":true}')
         $before = Get-DeviceEntryHash $unknown
-        Reject { Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries $Entries -RegisteredPath $case }
+        Write-Host ('CONFLICT_PATH_METADATA=' + (@{input=$case; resolved=(Resolve-Path -LiteralPath $case).ProviderPath; matches=(Test-DeviceEntryPathList $case $case)} | ConvertTo-Json -Compress))
+        Reject { Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries $Entries -RegisteredPath $case } -Reason 'Unowned|Unknown'
         if ((Get-DeviceEntryHash $unknown) -cne $before -or @(Get-ChildItem -LiteralPath $case).Count -ne 2) { throw 'Unknown file was changed' }
     }
 } finally { $env:LOCALAPPDATA = $actualLocal }
