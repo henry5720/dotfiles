@@ -1,0 +1,94 @@
+"""同步 snapshot→late descendant 回歸；hook只存在TEMP compiled copy。"""
+import ctypes
+import json
+import os
+import subprocess
+import uuid
+from ctypes import wintypes as w
+
+HELPER = r'''import ctypes,json,os,subprocess,sys
+from ctypes import wintypes as w
+from pathlib import Path
+k=ctypes.WinDLL('kernel32',use_last_error=True)
+k.OpenEventW.argtypes=[w.DWORD,w.BOOL,w.LPCWSTR];k.OpenEventW.restype=w.HANDLE
+k.SetEvent.argtypes=[w.HANDLE];k.WaitForSingleObject.argtypes=[w.HANDLE,w.DWORD]
+token=os.environ['LIFECYCLE_BARRIER']
+def event(s):return k.OpenEventW(0x1f0003,False,token+s)
+if sys.argv[1]=='entry':
+ p=subprocess.Popen([sys.executable,__file__,'helper'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ assert k.WaitForSingleObject(event('ready'),10000)==0
+ sys.exit(0)
+if sys.argv[1]=='helper':
+ Path(os.environ['LIFECYCLE_IDS']).write_text(json.dumps({'helper':os.getpid()}))
+ k.SetEvent(event('ready'))
+ assert k.WaitForSingleObject(event('snapshot'),10000)==0
+ try:
+  p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+  data={'helper':os.getpid(),'late':p.pid,'spawn':'started'}
+ except OSError as e:data={'helper':os.getpid(),'spawn':'rejected','native':e.winerror}
+ Path(os.environ['LIFECYCLE_IDS']).write_text(json.dumps(data))
+ k.SetEvent(event('done'))
+ k.WaitForSingleObject(event('stop'),10000)
+'''
+
+
+def regression(job, run, powershell, dotfiles, root, source, uv, env, cwd):
+    run([powershell,'-NoProfile','-NonInteractive','-File',str(dotfiles/'script/tests/compile-lifecycle-regression.ps1'),
+         '-Dotfiles',str(dotfiles),'-Root',str(root)],env,cwd)
+    k=job.k
+    k.CreateEventW.argtypes=[ctypes.c_void_p,w.BOOL,w.BOOL,w.LPCWSTR];k.CreateEventW.restype=w.HANDLE
+    k.SetEvent.argtypes=[w.HANDLE];k.SetEvent.restype=w.BOOL
+    k.TerminateProcess.argtypes=[w.HANDLE,w.UINT];k.TerminateProcess.restype=w.BOOL
+    entry=source/'skills/remote-access/scripts/remote-access'
+    original=entry.read_bytes()
+    helper=root/'late-helper.py';helper.write_text(HELPER,encoding='utf-8')
+    control=job.popen([os.sys.executable,'-c','import time; time.sleep(120)'],env=env,cwd=cwd)
+    observations={}
+    try:
+        entry.write_text('import runpy,sys\nsys.argv=['+repr(str(helper))+',"entry"]\nrunpy.run_path('+repr(str(helper))+',run_name="__main__")\n',encoding='utf-8')
+        for case in ('red','candidate'):
+            directory=root/('lifecycle-'+case)
+            (directory/'remote-access.json').write_text(json.dumps({'version':1,'uv':str(uv),'source':str(source),'entry':'remote-access'}),encoding='utf-8')
+            token='Local\\late-descendant-'+uuid.uuid4().hex
+            events={s:k.CreateEventW(None,True,False,token+s) for s in ('ready','snapshot','resume','done','stop')}
+            assert all(events.values())
+            ids=root/(case+'-late.json')
+            proc=job.popen([str(directory/'remote-access.exe')],env={**env,'LIFECYCLE_BARRIER':token,'LIFECYCLE_IDS':str(ids)},cwd=cwd,
+                           creationflags=0x08000000,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            owned=[]
+            try:
+                assert k.WaitForSingleObject(events['done'],10000)==0,'Did not reach snapshot then spawn handshake'
+                data=json.loads(ids.read_text())
+                helper_handle=job.watch(data['helper']);owned.append(helper_handle)
+                late=None
+                if data['spawn']=='started':
+                    late=k.OpenProcess(0x100001|0x1000,False,data['late'])
+                    assert late;owned.append(late)
+                    assert k.WaitForSingleObject(late,0)==258,'Late descendant not proven alive'
+                k.SetEvent(events['resume'])
+                stdout,stderr=proc.communicate(timeout=15)
+                assert proc.returncode==70 and stdout==b'' and b'forced descendant cleanup' in stderr,(proc.returncode,stdout,stderr)
+                assert k.WaitForSingleObject(helper_handle,5000)==0
+                if case=='red':
+                    assert late and k.WaitForSingleObject(late,0)==258,'Red must prove real surviving late descendant'
+                    print('RED=OLD_NORMAL_EXIT70_LEAKS_LATE_DESCENDANT_AFTER_SNAPSHOT',flush=True)
+                else:
+                    assert data['spawn']=='rejected' and data['native']==1816,data
+                    print('GREEN=CANDIDATE_NORMAL_EXIT70_SEALS_LATE_SPAWN_NATIVE1816',flush=True)
+                assert control.poll() is None,'Sibling affected'
+                observations[case]=data
+            finally:
+                for handle in owned:
+                    if k.WaitForSingleObject(handle,0)==258:
+                        # 只用先持有的確切owned process handle；不靠PID或outer-job清掉紅證據。
+                        assert k.TerminateProcess(handle,1)
+                        assert k.WaitForSingleObject(handle,5000)==0
+                    k.CloseHandle(handle)
+                if proc.poll() is None:proc.kill()
+                proc.communicate(timeout=10)
+                for handle in events.values():k.CloseHandle(handle)
+        print('GREEN=NORMAL_EXIT_LATE_DESCENDANT_REGRESSION_AND_SIBLING',flush=True)
+    finally:
+        entry.write_bytes(original)
+        if control.poll() is None:control.terminate()
+        control.wait(timeout=10)

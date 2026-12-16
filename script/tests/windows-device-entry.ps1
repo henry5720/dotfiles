@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Source, [Parameter(Mandatory=$true)][string]$Dotfiles, [switch]$CompilerMatrixOnly, [switch]$JobLimitPrototypeOnly)
+﻿param([Parameter(Mandatory=$true)][string]$Source, [Parameter(Mandatory=$true)][string]$Dotfiles, [switch]$CompilerMatrixOnly, [switch]$JobLimitPrototypeOnly, [switch]$LifecycleRegressionOnly)
 # 只在 TEMP 下載官方 standalone 工具；不呼叫 installer、不改 PATH 登錄檔或日常設定。
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP ('device-entry-' + [Guid]::NewGuid().ToString('N'))
@@ -52,5 +52,6 @@ if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source require
 $phaseArgs = @()
 if ($CompilerMatrixOnly) { $phaseArgs += '--compiler-matrix-only' }
 if ($JobLimitPrototypeOnly) { $phaseArgs += '--job-limit-prototype-only' }
+if ($LifecycleRegressionOnly) { $phaseArgs += '--lifecycle-regression-only' }
 & $uv run --quiet --no-project --python '>=3.11' --with-requirements $req python -B (Join-Path $Dotfiles 'script\tests\windows_device_entry_fixture.py') --source $Source --dotfiles $Dotfiles --root $root --uv $uv --opencode $oc --skillshare $ss --chezmoi $cm --mise $mise @phaseArgs
 exit $LASTEXITCODE

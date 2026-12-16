@@ -26,6 +26,8 @@ on:
       - 'script/tests/native-job-limit-prototype.cs'
       - 'script/tests/native-job-limit-prototype.ps1'
       - 'script/tests/native_job_limit_prototype.py'
+      - 'script/tests/native_lifecycle_regression.py'
+      - 'script/tests/compile-lifecycle-regression.ps1'
       - 'script/tests/windows-device-resolver-call.ps1'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
@@ -34,7 +36,7 @@ on:
         description: full 只驗 ASCII scratch 全鏈；compiler-matrix 保留 Unicode TEMP 診斷
         type: choice
         default: full
-        options: [full, compiler-matrix, job-limit-prototype]
+        options: [full, compiler-matrix, job-limit-prototype, lifecycle-regression]
       dotfiles_sha:
         description: dotfiles 完整候選 SHA（須與 dispatch ref 相同）
         required: true
@@ -65,14 +67,14 @@ jobs:
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
             $consumer = 'ad7c3a17ce0d57decb3ad73afd305f2e2973a89e'
-            $phase = 'job-limit-prototype'
+            $phase = 'lifecycle-regression'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
             $consumer = $env:INPUT_CONSUMER_SHA
             $phase = $env:INPUT_PHASE
             if ($producer -cne $env:GITHUB_SHA) { throw 'Dispatch ref must equal dotfiles SHA' }
           } else { throw 'Unsupported event' }
-          if ($phase -cnotin @('full','compiler-matrix','job-limit-prototype')) { throw 'Unsupported test phase' }
+          if ($phase -cnotin @('full','compiler-matrix','job-limit-prototype','lifecycle-regression')) { throw 'Unsupported test phase' }
           foreach ($sha in @($producer, $consumer)) {
             if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a complete lowercase SHA' }
           }
@@ -111,5 +113,6 @@ jobs:
           $parameters = @{Source=(Resolve-Path consumer).Path; Dotfiles=(Resolve-Path dotfiles).Path}
           if ($env:TEST_PHASE -ceq 'compiler-matrix') { $parameters.CompilerMatrixOnly = $true }
           if ($env:TEST_PHASE -ceq 'job-limit-prototype') { $parameters.JobLimitPrototypeOnly = $true }
+          if ($env:TEST_PHASE -ceq 'lifecycle-regression') { $parameters.LifecycleRegressionOnly = $true }
           & ./dotfiles/script/tests/windows-device-entry.ps1 @parameters
           if ($LASTEXITCODE -ne 0) { throw "Native fixture exit=$LASTEXITCODE" }
