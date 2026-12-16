@@ -178,11 +178,12 @@ function Resolve-DeviceEntryPath($Path, $Kind) {
     return (Resolve-Path -LiteralPath $Path).ProviderPath
 }
 function Test-DeviceEntryPathList($List, $Directory) {
+    $normalizedDirectory = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables([string]$Directory)).TrimEnd('\')
     foreach ($part in ($List -split ';')) {
         if (-not $part.Trim()) { continue }
         try {
             $path = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($part.Trim().Trim('"'))).TrimEnd('\')
-            if ($path -ieq $Directory.TrimEnd('\')) { return $true }
+            if ($path -ieq $normalizedDirectory) { return $true }
         } catch { }
     }
     return $false

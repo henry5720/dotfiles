@@ -66,6 +66,10 @@ def main():
         "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "UV_CACHE_DIR",
         "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_NO_CONFIG", "UV_PYTHON_PREFERENCE",
         "UV_PYTHON_DOWNLOADS", "UV_PYTHON_INSTALL_REGISTRY", "DOTFILES_SHA", "CONSUMER_SHA"}}
+    for name in ('TEMP', 'TMP', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+                 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
+                 'UV_CACHE_DIR', 'UV_PYTHON_INSTALL_DIR', 'UV_TOOL_DIR', 'UV_TOOL_BIN_DIR'):
+        assert Path(env[name]).resolve().is_relative_to(root), 'Refuse non-isolated ' + name
     # Bootstrap／harness 自己用 UTF-8；被測入口不可靠測試偷偷設定 Python encoding。
     env["NO_COLOR"] = "1"
     # 官方 server-process.ts 的控制；禁用 upward project scan 與模型抓取，不讀 host project 設定。

@@ -4,6 +4,9 @@ $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP ('device entry 雪 ' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 foreach ($name in @('HOME','USERPROFILE')) { Set-Item "Env:$name" (Join-Path $root 'home 空白') }
+$env:TEMP = Join-Path $root 'temp 空白'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Path $env:TEMP | Out-Null
 $env:APPDATA = Join-Path $root 'AppData 空白\Roaming'
 $env:LOCALAPPDATA = Join-Path $root 'AppData 空白\Local'
 $env:XDG_CONFIG_HOME = Join-Path $root 'xdg config'
