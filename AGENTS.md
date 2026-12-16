@@ -62,7 +62,7 @@ chezmoi 照完整路徑的字母序跑腳本,分了資料夾,靠檔名排的順�
 不然沒勾那個工具的機器 apply 會報 `map has no entry for key`。已經存過的值不會再問,
 `chezmoi init --prompt` 也不會 —— `--prompt` 只重問用途與選單,`tools` 指令靠這個。
 
-例外是 age key(解密 ssh 的 Host 段):它不在憑證清單、不進 `[data]`,init 時寫成 chezmoi 設定目錄的 `key.txt`
+例外是 age key(解密 ssh Host 段與控制端私人服務配置):它不在憑證清單、不進 `[data]`,init 時寫成 chezmoi 設定目錄的 `key.txt`
 (只有本人讀得到),config 的 `[age] identity` 指向它。因為 chezmoi 解密讀的是 identity 檔,不讀 `[data]`。
 寫法和理由在 `home/.chezmoi.toml.tmpl` 那段的註解。
 
