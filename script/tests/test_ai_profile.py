@@ -177,10 +177,16 @@ class AiProfileTest(unittest.TestCase):
             company_path = source / "dot_config/opencode/oh-my-opencode-slim.json"
             company_path.parent.mkdir(parents=True)
             company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
+            # personal 固定鏡射 teamsync,不是公司目前 active 的 preset(可能包含非 OpenAI 模型)。
+            # active 放不同假值,同時抓到 fixture 覆蓋錯位置與樣板誤改跟隨 active 的退步。
             company["preset"] = "fixture-active"
             company["presets"]["fixture-active"] = json.loads(json.dumps(company["presets"]["teamsync"]))
-            company["presets"]["fixture-active"]["orchestrator"]["model"] = "codex-lb-gcp/fixture-main"
-            company["presets"]["fixture-active"]["explorer"]["model"] = "codex-lb-gcp/fixture-small"
+            company["presets"]["fixture-active"]["orchestrator"]["model"] = "opencode-go/fixture-decoy-main"
+            company["presets"]["fixture-active"]["explorer"]["model"] = "opencode-go/fixture-decoy-small"
+            company["presets"]["teamsync"]["orchestrator"]["model"] = "codex-lb-gcp/fixture-main"
+            company["presets"]["teamsync"]["explorer"]["model"] = "codex-lb-gcp/fixture-small"
+            company["presets"]["teamsync"]["orchestrator"]["skills"] = ["fixture-shared-skill"]
+            company["presets"]["teamsync"]["orchestrator"]["mcps"] = ["fixture-shared-mcp"]
             company["council"]["default_preset"] = "fixture-council"
             company["council"]["presets"]["fixture-council"] = {
                 "terra": {"model": "codex-lb-gcp/fixture-terra"},
@@ -198,6 +204,10 @@ class AiProfileTest(unittest.TestCase):
         self.assertEqual(core["agents"]["title"]["model"], "openai/fixture-small")
         self.assertEqual(omo["presets"]["personal"]["orchestrator"]["model"], "openai/fixture-main")
         self.assertEqual(omo["council"]["presets"]["personal"]["terra"]["model"], "openai/fixture-terra")
+        self.assertEqual(omo["council"]["presets"]["personal"]["sol"]["model"], "openai/fixture-sol")
+        self.assertEqual(omo["council"]["presets"]["personal"]["luna"]["model"], "openai/fixture-luna")
+        self.assertEqual(omo["presets"]["personal"]["orchestrator"]["skills"], ["fixture-shared-skill"])
+        self.assertEqual(omo["presets"]["personal"]["orchestrator"]["mcps"], ["fixture-shared-mcp"])
         self.assertEqual(omo["autoUpdate"], False)
         self.assertEqual(omo["$schema"], company["$schema"])
 
