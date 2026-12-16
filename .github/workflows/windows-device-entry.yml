@@ -20,6 +20,8 @@ on:
       - 'script/tests/native_launcher_checks.py'
       - 'script/tests/compile-windows-device-entry.ps1'
       - 'script/tests/windows-device-installer-checks.ps1'
+      - 'script/tests/windows-device-compiler-case.ps1'
+      - 'script/tests/native_compiler_matrix.py'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:
@@ -89,5 +91,5 @@ jobs:
           if ((git -C dotfiles rev-parse HEAD) -cne $env:DOTFILES_SHA) { throw 'Wrong dotfiles checkout' }
           if ((git -C consumer rev-parse HEAD) -cne $env:CONSUMER_SHA) { throw 'Wrong consumer checkout' }
           Write-Output "dotfiles=$env:DOTFILES_SHA consumer=$env:CONSUMER_SHA workflow=$env:GITHUB_SHA"
-          & ./dotfiles/script/tests/windows-device-entry.ps1 -Source (Resolve-Path consumer).Path -Dotfiles (Resolve-Path dotfiles).Path
+          & ./dotfiles/script/tests/windows-device-entry.ps1 -Source (Resolve-Path consumer).Path -Dotfiles (Resolve-Path dotfiles).Path -CompilerMatrixOnly
           if ($LASTEXITCODE -ne 0) { throw "Native fixture exit=$LASTEXITCODE" }

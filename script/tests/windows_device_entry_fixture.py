@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 from windows_process_job import WindowsProcessJob
 from opencode_native_lease import probe
+from native_compiler_matrix import check_compiler_matrix
 from native_launcher_checks import check_launcher, check_real_cli, check_gateway_bytes
 
 JOB = None
@@ -58,6 +59,7 @@ def main():
     parser = argparse.ArgumentParser()
     for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument('--compiler-matrix-only', action='store_true')
     args = parser.parse_args()
     root = args.root.resolve()
     assert os.name == "nt", "Native Windows only; no POSIX substitution"
@@ -128,6 +130,13 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         "targets": {}, "mcp": {"targets": ["opencode"]}}), encoding="utf-8")
     JOB = WindowsProcessJob()
     try:
+        if args.compiler_matrix_only:
+            powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
+            results = check_compiler_matrix(run, args.dotfiles, powershell, env, root, cwd)
+            print('DIAGNOSTIC_ONLY=compiler-matrix; MCP full chain NOT_RUN', flush=True)
+            if any(r['result'] != 'PASS' for r in results):
+                raise RuntimeError('Compiler matrix has FAIL; Unicode TEMP support not established')
+            return
         for tool, version in ((args.opencode, "2.5.1"), (args.skillshare, "0.38.6"), (args.uv, "0.13.16")):
             identity = run([str(tool), "--version"], env, cwd)
             assert version in identity["stdout"] + identity["stderr"], identity

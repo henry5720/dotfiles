@@ -1,10 +1,10 @@
-﻿param([Parameter(Mandatory=$true)][string]$Source, [Parameter(Mandatory=$true)][string]$Dotfiles)
+﻿param([Parameter(Mandatory=$true)][string]$Source, [Parameter(Mandatory=$true)][string]$Dotfiles, [switch]$CompilerMatrixOnly)
 # 只在 TEMP 下載官方 standalone 工具；不呼叫 installer、不改 PATH 登錄檔或日常設定。
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $env:RUNNER_TEMP ('device entry 雪 ' + [Guid]::NewGuid().ToString('N'))
+$root = Join-Path $env:RUNNER_TEMP ('device-entry-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 foreach ($name in @('HOME','USERPROFILE')) { Set-Item "Env:$name" (Join-Path $root 'home 空白') }
-$env:TEMP = Join-Path $root 'temp 空白'
+$env:TEMP = Join-Path $root 'temp'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Path $env:TEMP | Out-Null
 $env:APPDATA = Join-Path $root 'AppData 空白\Roaming'
@@ -29,7 +29,9 @@ function Get-Tool($Name, $Url, $Hash, $Exe) {
     $zip = Join-Path $root ($Name + '.zip')
     Invoke-WebRequest $Url -OutFile $zip
     if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $Hash) { throw "Checksum mismatch: $Name" }
-    $dir = Join-Path $root $Name
+    $toolsRoot = Join-Path $root '工具 空白'
+    if (-not (Test-Path -LiteralPath $toolsRoot)) { New-Item -ItemType Directory -Path $toolsRoot | Out-Null }
+    $dir = Join-Path $toolsRoot $Name
     Expand-Archive $zip -DestinationPath $dir
     $files = @(Get-ChildItem -LiteralPath $dir -Recurse -Filter $Exe)
     if ($files.Count -ne 1) { throw "Expected exactly one $Exe" }
@@ -46,5 +48,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Isolated Python install failed' }
 $env:UV_PYTHON_DOWNLOADS = 'never'
 $req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'
 if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source requirements; do not use the old base SHA' }
-& $uv run --quiet --no-project --python '>=3.11' --with-requirements $req python -B (Join-Path $Dotfiles 'script\tests\windows_device_entry_fixture.py') --source $Source --dotfiles $Dotfiles --root $root --uv $uv --opencode $oc --skillshare $ss --chezmoi $cm
+$phaseArgs = @()
+if ($CompilerMatrixOnly) { $phaseArgs += '--compiler-matrix-only' }
+& $uv run --quiet --no-project --python '>=3.11' --with-requirements $req python -B (Join-Path $Dotfiles 'script\tests\windows_device_entry_fixture.py') --source $Source --dotfiles $Dotfiles --root $root --uv $uv --opencode $oc --skillshare $ss --chezmoi $cm @phaseArgs
 exit $LASTEXITCODE
