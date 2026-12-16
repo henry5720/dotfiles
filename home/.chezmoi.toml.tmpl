@@ -190,7 +190,7 @@
 {{-   end -}}
 {{-   $answerKeys = append $answerKeys $key -}}
 {{- end -}}
-{{- /* age key(#455):解密 repo 裡加密的 ssh Host 段(home/.ssh-hosts.age,見 private_dot_ssh/private_config.tmpl)。
+{{- /* age key(#455):解密 repo 裡的 ssh Host 段與控制端遠端工具配置(.ssh-hosts.age、.remote-access-services.age)。
        key 檔放 chezmoi 設定目錄的 key.txt,只有本人讀得到(Linux、macOS、Termux 權限 600;Windows 關掉繼承的 ACL、只給目前使用者完全控制);
        有這個檔才設 age identity,沒有就不設,ssh config 只出通用設定。
        沒有 key 檔、也沒問過(ageKeyAsked)才問;留空 = 不信任的機器,記成問過,之後 init 不再問。

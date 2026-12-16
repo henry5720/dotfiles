@@ -1,6 +1,8 @@
 # 開給別人連：remote-access
 
 一台機器上有個服務在聽某個 port，要讓別人、agent 或自己的另一台裝置連進來。
+控制端的私人服務配置由 dotfiles 加密部署，見 [部署私人配置](configuration.md)。工具與公開範例留在 agent-config，兩份配置不合併。
+
 這份只講**連線**；每個服務自己的事（port、驗證、人看什麼、agent 接什麼、用完收什麼）寫在服務卡：
 
 - [瀏覽器](browser.md)：agent 自己的 headless、你的獨立 profile（9222）、插件（裝在獨立或日常 profile，tailnet 外也接得上）

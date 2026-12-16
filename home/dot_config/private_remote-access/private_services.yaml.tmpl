@@ -1,0 +1,2 @@
+{{- /* 實際配置只在控制端部署。缺 key、未選 agent-config 或缺密文時由 .chezmoiignore 略過，保留既有 target。 */ -}}
+{{- include ".remote-access-services.age" | decrypt -}}

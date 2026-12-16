@@ -1,5 +1,8 @@
 # 依機器種類排除。路徑是 target 名稱(去掉 dot_、run_once_after_ 這類前綴與 .tmpl)。
 # 腳本放在 .chezmoiscripts/,target 名稱要帶這層目錄,只寫檔名會擋不到。
+{{- $remoteTools := splitList " " (includeTemplate "tools-to-install" .) }}
+{{- $remoteIdentity := dig "age" "identity" "" .chezmoi.config }}
+{{- $hasRemoteConfig := and (has "agent-config" $remoteTools) $remoteIdentity (stat $remoteIdentity) (stat (joinPath .chezmoi.sourceDir ".remote-access-services.age")) }}
 {{ if eq .chezmoi.os "windows" }}
 {{- $tools := splitList " " (includeTemplate "tools-to-install" .) }}
 # ===============================================================
@@ -79,6 +82,11 @@
 !AppData/Roaming
 !AppData/Roaming/skillshare
 !AppData/Roaming/skillshare/config.yaml
+{{ if $hasRemoteConfig -}}
+# 遠端工具控制端的私人配置；只有有解密 identity 與密文時才放行。
+!.config/remote-access
+!.config/remote-access/services.yaml
+{{ end -}}
 {{ end -}}
 {{ if and (has "wakatime" $tools) (index . "wakatimeApiKey") -}}
 # WakaTime 的 API key(#324):兩個 plugin 都讀 %USERPROFILE%\.wakatime.cfg,跟 Linux 同一份。
@@ -179,4 +187,10 @@ AppData
 
 # 沒有工具要交給 mise 的機器(Termux、macOS 沒勾 runtime 與 npm 工具、Linux 上一個都沒勾):不部署它的清單,也不建空的 ~/.config/mise。
 {{ if not (includeTemplate "mise-tools" .) }}.config/mise{{ end }}
+{{ end }}
+
+# 所有 OS：私人服務配置只給有 age identity、選了 agent-config 的控制端。
+# 沒有 key／密文就不管理 target，不渲染空檔刪掉既有配置；有 key 卻解密失敗則正常報錯。
+{{ if not $hasRemoteConfig }}
+.config/remote-access
 {{ end }}

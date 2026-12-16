@@ -41,7 +41,7 @@ Unregister-ScheduledTask -TaskName remote-access-windows-mcp -Confirm:$false
 
 ## 坑
 
-`up` 的錯誤訊息和 serve 模式的坑見 remote-access 的
+`up` 的錯誤訊息和 tailscale-serve 模式的坑見 remote-access 的
 [reference.md](https://github.com/henry5720/agent-config/blob/main/skills/remote-access/reference.md)；
 server 本身的坑（`/mcp/` 307、`Host` 檢查、session 順序）見 windows-access 的
 [reference.md](https://github.com/henry5720/agent-config/blob/main/skills/windows-access/reference.md)。
