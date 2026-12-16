@@ -104,11 +104,10 @@ Windows 跟它裡面的 WSL 是兩台機器，各自 clone、各自 `chezmoi ini
    home repo 的位置照問：放在 `D:\code` 就填 `D:\code`（`/` 也行），在 `%USERPROFILE%\code` 就直接 Enter。
    要跳 UAC 的（pwsh 7、tailscale）會跳出來要你按「是」。
    部署了什麼、裝完怎麼用，見[Windows 主機](how-to/windows.md)；之後要加減工具打 `tools`。
-6. 開一次 Windows Terminal 再關掉，再跑一次 `chezmoi apply`：pwsh 7 是上一步才裝的，Terminal 開過才會
-   產生 Core 設定檔；上一步找不到就只設字型，這次依 [Terminal 選擇規則](how-to/windows.md#部署什麼) 選 default。
-   已指向有效 Core profile 的 default 會保留，這個 metadata selector 不保證版本 7。
-   沒做這步，新分頁會是 `powershell`（5.1）—— 它也讀同一份 profile、一樣有 starship，看提示列分不出來，
-   看分頁標題（「PowerShell」是 7，「Windows PowerShell」是 5.1）。
+6. 若這次才安裝 pwsh 7，且 Windows Terminal 還沒有它的 Core profile，開一次 Terminal 再關掉，之後再跑
+   `chezmoi apply`；找不到 Core 候選時只修字型，找到後依 [Terminal 選擇規則](how-to/windows.md#部署什麼) 選 default。
+   已指向有效 Core profile 的 default 會保留；候選不明確時也可能保留原 default，不保證新分頁是版本 7 或 5.1。
+   在實際開啟的 shell 執行 `$PSVersionTable.PSVersion` 確認版本；分頁標題可以自訂，提示列也可能一樣，不能拿來判定版本。
 7. 這台本來有手寫的 `$PROFILE`（例如 henry-desktop 用 oh-my-posh 那份）就清掉，不然會蓋掉 starship：見[從舊的手寫 profile 遷移](how-to/windows.md#從舊的手寫-profile-遷移)。
    以前照 Runbook 用 winget 裝的 starship、fastfetch、zoxide 可以 `winget uninstall` 掉，改由 mise 管
    （留著也行：profile 先找 mise 那份）。
