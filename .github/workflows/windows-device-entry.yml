@@ -1,6 +1,21 @@
 name: Windows device entry fixture
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-device-entry.yml'
+      - 'home/.chezmoiignore'
+      - 'home/.chezmoitemplates/windows-device-*'
+      - 'home/dot_local/bin/*remote-access*'
+      - 'home/dot_local/bin/*device-access*'
+      - 'home/.chezmoiscripts/*device*'
+      - 'home/.chezmoiscripts/*skillshare*'
+      - 'home/.chezmoiscripts/*agent-config*'
+      - 'home/dot_config/opencode/modify_private_opencode.json.tmpl'
+      - 'home/AppData/Roaming/skillshare/modify_config.yaml'
+      - 'script/tests/test_windows_device_entry.py'
+      - 'script/tests/windows_device_entry_fixture.py'
+      - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:
       dotfiles_sha:
@@ -20,25 +35,37 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: 驗證固定 SHA 輸入
+      - name: 依事件選擇並驗證固定 SHA
+        id: refs
         shell: pwsh
         env:
-          DOTFILES_SHA: ${{ inputs.dotfiles_sha }}
-          CONSUMER_SHA: ${{ inputs.consumer_sha }}
+          EVENT: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_DOTFILES_SHA: ${{ inputs.dotfiles_sha }}
+          INPUT_CONSUMER_SHA: ${{ inputs.consumer_sha }}
         run: |
-          foreach ($sha in @($env:DOTFILES_SHA, $env:CONSUMER_SHA)) {
+          if ($env:EVENT -ceq 'pull_request') {
+            $producer = $env:PR_HEAD_SHA
+            $consumer = '1976870edacd97f44cadf18be88445b47e490241'
+          } elseif ($env:EVENT -ceq 'workflow_dispatch') {
+            $producer = $env:INPUT_DOTFILES_SHA
+            $consumer = $env:INPUT_CONSUMER_SHA
+            if ($producer -cne $env:GITHUB_SHA) { throw 'Dispatch ref must equal dotfiles SHA' }
+          } else { throw 'Unsupported event' }
+          foreach ($sha in @($producer, $consumer)) {
             if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a complete lowercase SHA' }
           }
-          if ($env:DOTFILES_SHA -cne $env:GITHUB_SHA) { throw 'Dispatch ref must equal dotfiles SHA' }
+          "dotfiles=$producer" >> $env:GITHUB_OUTPUT
+          "consumer=$consumer" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.dotfiles_sha }}
+          ref: ${{ steps.refs.outputs.dotfiles }}
           persist-credentials: false
           path: dotfiles
       - uses: actions/checkout@v5
         with:
           repository: henry5720/agent-config
-          ref: ${{ inputs.consumer_sha }}
+          ref: ${{ steps.refs.outputs.consumer }}
           persist-credentials: false
           path: consumer
           sparse-checkout-cone-mode: false
@@ -50,8 +77,8 @@ jobs:
       - name: 核對實際 checkout 並跑隔離 fixture
         shell: pwsh
         env:
-          DOTFILES_SHA: ${{ inputs.dotfiles_sha }}
-          CONSUMER_SHA: ${{ inputs.consumer_sha }}
+          DOTFILES_SHA: ${{ steps.refs.outputs.dotfiles }}
+          CONSUMER_SHA: ${{ steps.refs.outputs.consumer }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git -C dotfiles rev-parse HEAD) -cne $env:DOTFILES_SHA) { throw 'Wrong dotfiles checkout' }
