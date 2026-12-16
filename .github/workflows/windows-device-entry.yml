@@ -16,6 +16,7 @@ on:
       - 'script/tests/test_windows_device_entry.py'
       - 'script/tests/windows_device_entry_fixture.py'
       - 'script/tests/windows_process_job.py'
+      - 'script/tests/opencode_native_lease.py'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:
@@ -47,7 +48,7 @@ jobs:
         run: |
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
-            $consumer = '1976870edacd97f44cadf18be88445b47e490241'
+            $consumer = 'ad7c3a17ce0d57decb3ad73afd305f2e2973a89e'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
             $consumer = $env:INPUT_CONSUMER_SHA

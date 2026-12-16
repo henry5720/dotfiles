@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 from windows_process_job import WindowsProcessJob
+from opencode_native_lease import probe
 
 JOB = None
 
@@ -19,7 +20,7 @@ def is_connected(stdout):
     return bool(re.search(r"(?m)^\s*✓\s+windows-mcp\s+connected\s*$", plain))
 
 
-def run(argv, env, cwd, *, timeout=80, stdin=None, check=True):
+def run(argv, env, cwd, *, timeout=80, stdin=None, check=True, log=True):
     proc = JOB.popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE,
                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
@@ -29,7 +30,7 @@ def run(argv, env, cwd, *, timeout=80, stdin=None, check=True):
             JOB.terminate()
             proc.wait(timeout=15)
     result = {"argv": argv, "exit": proc.returncode, "stdout": stdout, "stderr": stderr}
-    print(json.dumps(result, ensure_ascii=False), flush=True)
+    print(json.dumps(result if log else {"argv": argv, "exit": proc.returncode}, ensure_ascii=False), flush=True)
     if check and proc.returncode:
         raise RuntimeError(f"command exit={proc.returncode}")
     return result
@@ -63,6 +64,11 @@ def main():
         "UV_PYTHON_DOWNLOADS", "UV_PYTHON_INSTALL_REGISTRY", "DOTFILES_SHA", "CONSUMER_SHA"}}
     # Bootstrap／harness 自己用 UTF-8；被測入口不可靠測試偷偷設定 Python encoding。
     env["NO_COLOR"] = "1"
+    # 官方 server-process.ts 的控制；禁用 upward project scan 與模型抓取，不讀 host project 設定。
+    env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
+    env["OPENCODE_DISABLE_MODELS_FETCH"] = "1"
+    system_config = Path(env["SYSTEMROOT"]).anchor + "ProgramData/opencode"
+    assert not Path(system_config).exists(), "Refuse to inspect host system OpenCode config"
     assert "PYTHONUTF8" not in env and "PYTHONIOENCODING" not in env
     source = Path(env["APPDATA"]) / "skillshare"
     shutil.copytree(args.source / "skills/remote-access", source / "skills/remote-access")
@@ -122,21 +128,28 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         row = mcp.get("servers", mcp)["windows-mcp"]
         assert row["command"] == [portable["command"], "mcp", "windows-mcp"], row
         print("GENERATED_ARGV=" + json.dumps(row["command"], ensure_ascii=False))
-        # Skillshare 0.38.6 產生舊 flat mcp；OpenCode 2.5.1 讀 mcp.servers。
-        # 用真 OpenCode CLI 寫自己的 schema，完整沿用 Skillshare argv，不手造 client config。
-        run([str(args.opencode), "mcp", "add", "--global", "windows-mcp", "--", *row["command"]], env, cwd)
-        native = json.loads((config_dir / "opencode.json").read_text(encoding="utf-8"))
-        assert native["mcp"]["servers"]["windows-mcp"]["command"] == row["command"]
-        # 必須先看到已配置的 server；No MCP servers configured 不是缺入口的紅燈。
-        baseline = run([str(args.opencode), "--standalone", "mcp", "list"], env, cwd, check=False)
-        assert "windows-mcp" in baseline["stdout"], "OpenCode did not load the generated server"
+        raw_config = (config_dir / "opencode.json").read_bytes()
+        # raw Skillshare 產物先驗；等待真 event 後應列出 server，只因入口缺失而 failed。
+        baseline = probe(JOB, run, args.opencode, env, cwd, root, "raw-missing-entry")
+        assert "windows-mcp" in baseline["stdout"] and "failed" in baseline["stdout"]
         assert not is_connected(baseline["stdout"]), "Baseline unexpectedly connected"
         assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Baseline launched backend"
-        print("RED=MISSING_NATIVE_ENTRY")
+        print("GREEN=RAW_GENERATION_LOADED; RED=MISSING_NATIVE_ENTRY")
+        # CLI bridge 只是診斷對照，不能替 raw 產物背書，也不接入 production。
+        try:
+            run([str(args.opencode), "mcp", "add", "--global", "windows-mcp", "--", *row["command"]], env, cwd)
+            native = json.loads((config_dir / "opencode.json").read_text(encoding="utf-8"))
+            assert native["mcp"]["servers"]["windows-mcp"]["command"] == row["command"]
+            bridged = probe(JOB, run, args.opencode, env, cwd, root, "bridge-missing-entry")
+            assert "windows-mcp" in bridged["stdout"] and "failed" in bridged["stdout"]
+            print("GREEN=FIXTURE_CLI_BRIDGE_LOADED; not production")
+        finally:
+            (config_dir / "opencode.json").write_bytes(raw_config)
+        assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Bridge unexpectedly launched backend"
         entry = portable["command"]
         launcher = bin_dir / (entry + ".cmd")
         launcher.write_text(render(args, env, root, source, entry), encoding="utf-8", newline="\r\n")
-        result = run([str(args.opencode), "--standalone", "mcp", "list"], env, cwd, check=False)
+        result = probe(JOB, run, args.opencode, env, cwd, root, "raw-cmd")
         if result["exit"] or not is_connected(result["stdout"]):
             print("RED=CMD_NATIVE_SPAWN_NOT_PROVEN; no automatic fallback or deployment")
             raise RuntimeError("OpenCode .cmd candidate did not complete MCP connection")
