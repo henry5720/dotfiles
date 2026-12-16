@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,11 @@ import yaml
 from windows_process_job import WindowsProcessJob
 
 JOB = None
+
+
+def is_connected(stdout):
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", stdout)
+    return bool(re.search(r"(?m)^\s*✓\s+windows-mcp\s+connected\s*$", plain))
 
 
 def run(argv, env, cwd, *, timeout=80, stdin=None, check=True):
@@ -55,8 +61,9 @@ def main():
         "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "UV_CACHE_DIR",
         "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_NO_CONFIG", "UV_PYTHON_PREFERENCE",
         "UV_PYTHON_DOWNLOADS", "DOTFILES_SHA", "CONSUMER_SHA"}}
-    env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1",
-                "ENTRY_FIXTURE_ROOT": str(root), "ENTRY_FIXTURE_PARENT": str(os.getpid())})
+    # Bootstrap／harness 自己用 UTF-8；被測入口不可靠測試偷偷設定 Python encoding。
+    env["NO_COLOR"] = "1"
+    assert "PYTHONUTF8" not in env and "PYTHONIOENCODING" not in env
     source = Path(env["APPDATA"]) / "skillshare"
     shutil.copytree(args.source / "skills/remote-access", source / "skills/remote-access")
     if (args.source / "skills/device-access").is_dir():
@@ -98,7 +105,10 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
     assert portable["args"] == ["mcp", "windows-mcp"]
     portable["targets"] = ["opencode"]
     (source / "mcp.yaml").write_text(yaml.safe_dump({"servers": {"windows-mcp": portable}}), encoding="utf-8")
-    (source / "config.yaml").write_text(yaml.safe_dump({"git_root": "root", "sources": {
+    # XDG_CONFIG_HOME 有設定時真 Skillshare 優先讀它；source 仍明確在 APPDATA，不混淆兩個位置。
+    skillshare_config = Path(env["XDG_CONFIG_HOME"]) / "skillshare" / "config.yaml"
+    skillshare_config.parent.mkdir(parents=True)
+    skillshare_config.write_text(yaml.safe_dump({"git_root": "root", "sources": {
         "skills": str(source / "skills"), "mcp": str(source / "mcp.yaml")},
         "targets": {}, "mcp": {"targets": ["opencode"]}}), encoding="utf-8")
     JOB = WindowsProcessJob()
@@ -114,14 +124,14 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         print("GENERATED_ARGV=" + json.dumps(row["command"], ensure_ascii=False))
         # 先重現缺少入口；mcp list 的 exit 0 不代表 server connected。
         baseline = run([str(args.opencode), "--standalone", "mcp", "list"], env, cwd, check=False)
-        assert "connected" not in baseline["stdout"].lower(), "Baseline unexpectedly connected"
+        assert not is_connected(baseline["stdout"]), "Baseline unexpectedly connected"
         assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Baseline launched backend"
         print("RED=MISSING_NATIVE_ENTRY")
         entry = portable["command"]
         launcher = bin_dir / (entry + ".cmd")
         launcher.write_text(render(args, env, root, source, entry), encoding="utf-8", newline="\r\n")
         result = run([str(args.opencode), "--standalone", "mcp", "list"], env, cwd, check=False)
-        if result["exit"] or "windows-mcp" not in result["stdout"] or "connected" not in result["stdout"].lower():
+        if result["exit"] or not is_connected(result["stdout"]):
             print("RED=CMD_NATIVE_SPAWN_NOT_PROVEN; no automatic fallback or deployment")
             raise RuntimeError("OpenCode .cmd candidate did not complete MCP connection")
         methods = [json.loads(line)["method"] for line in Path(env["NATIVE_MCP_WIRE"]).read_text().splitlines()]
