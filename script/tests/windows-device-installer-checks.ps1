@@ -26,7 +26,7 @@ function Snapshot([switch]$Times) {
 }
 function Reject([scriptblock]$Call) {
     $failed = $false
-    try { $null = & $Call } catch { $failed = $true }
+    try { $null = & $Call } catch { $failed = $true; Write-Host ('EXPECTED_REJECTION=' + $_.Exception.Message) }
     if (-not $failed) { throw 'Expected explicit installer failure' }
 }
 function Assert-Guard {
@@ -41,7 +41,8 @@ function Assert-Guard {
         $process = [Diagnostics.Process]::Start($start)
         try {
             if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'Pending alias did not stop promptly' }
-            if ($process.ExitCode -ne 75 -or $process.StandardOutput.ReadToEnd() -ne '') { throw 'Alias served a partial update' }
+            $observed = $process.StandardOutput.ReadToEnd()
+            if ($process.ExitCode -ne 75 -or $observed -ne '') { throw ('Alias pending probe: exit=' + $process.ExitCode + '; stdout=' + $observed) }
             if ($process.StandardError.ReadToEnd() -notmatch 'update pending') { throw 'Pending diagnostic missing' }
         } finally { $process.Dispose() }
     }
@@ -125,7 +126,9 @@ try {
         & $script:realPublisher $Source $Target
     }
     Reject { Install-DeviceEntry @script:argsInstall }
-    if (-not $script:guardVerified -or (Snapshot) -cne $baseline -or (Test-Path (Join-Path $directory 'device-entry-update.json'))) { throw 'Publication rollback did not restore owned pair' }
+    if (-not $script:guardVerified -or (Snapshot) -cne $baseline -or (Test-Path (Join-Path $directory 'device-entry-update.json'))) {
+        throw ('Publication rollback assertion: guard=' + $script:guardVerified + '; calls=' + $script:publishCount + '; same=' + ((Snapshot) -ceq $baseline) + '; journal=' + (Test-Path (Join-Path $directory 'device-entry-update.json')))
+    }
 } finally {
     Set-Item -Path Function:Publish-DeviceEntryFile -Value $script:realPublisher
     [IO.File]::WriteAllBytes($requirements, $originalRequirements)
