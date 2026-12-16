@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/cua-driver.yml'
+      - 'home/**'
+      - 'script/tests/test_cua_driver.py'
+      - 'script/tests/cua-driver-cases.ps1'
   workflow_dispatch:
 
 permissions:
@@ -15,6 +18,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  fixture-cases:
+    name: 安裝失敗與重跑 fixture (PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 在 runner temp 放 chezmoi，測試不部署家目錄
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'cua-test-tools'
+          New-Item -ItemType Directory $tools | Out-Null
+          Invoke-WebRequest https://github.com/twpayne/chezmoi/releases/download/v2.74.2/chezmoi_2.74.2_windows_amd64.zip -OutFile "$tools/chezmoi.zip"
+          Expand-Archive "$tools/chezmoi.zip" $tools
+          $tools | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: 跑真實安裝控制流程，外部 I/O 用 fixture
+        shell: pwsh
+        env:
+          CUA_TEST_POWERSHELL: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+        run: python -m unittest script/tests/test_cua_driver.py -v
+
   artifact-signatures:
     name: 官方 ZIP 完整性與 Authenticode (PowerShell 5.1)
     runs-on: windows-latest

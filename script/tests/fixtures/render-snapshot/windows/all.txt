@@ -33,6 +33,7 @@ codegraph        程式碼索引給 agent 查(mise 裝官方 release) [mise]
 headless-chrome  沒有畫面的 Chrome,給 agent 開網頁 [winget]
 playwright-cli   agent 操作瀏覽器(開本機 Chrome,或 attach 遠端瀏覽器,會一併裝 Node) [mise]
 agent-config     skillshare:統一管理 agent 的 skills、MCP、全域規則(agent-config repo,會一併裝 uv) [official]
+cua-driver       Windows 的 Cua Driver，僅裝程式、不改 PATH／MCP、不自動啟動 [script]
 windows-mcp      讓 agent 操作 Windows 桌面(截圖、點擊、打字)的 MCP server,只在 Windows 主機裝(mise 裝,會一併裝 uv) [mise]
 
 ## init 存下的設定
@@ -45,7 +46,7 @@ windows-mcp      讓 agent 操作 Windows 桌面(截圖、點擊、打字)的 MC
     wakatimeApiKey = ""
     homeRepo = "~/code"
     machineUse = "custom"
-    tools = ["zsh", "starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch", "btop", "bottom", "earlyoom", "gh", "code-server", "tailscale", "openssh-server", "cloudflared", "herdr", "ttyd", "wakatime", "claude", "codex", "opencode", "pi", "ffmpeg", "uv", "snapserver", "snapclient", "node", "codegraph", "headless-chrome", "playwright-cli", "agent-config", "windows-mcp"]
+    tools = ["zsh", "starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch", "btop", "bottom", "earlyoom", "gh", "code-server", "tailscale", "openssh-server", "cloudflared", "herdr", "ttyd", "wakatime", "claude", "codex", "opencode", "pi", "ffmpeg", "uv", "snapserver", "snapclient", "node", "codegraph", "headless-chrome", "playwright-cli", "agent-config", "cua-driver", "windows-mcp"]
     toolsSchema = 3
     ageKeyAsked = true
 
@@ -58,7 +59,7 @@ windows-mcp      讓 agent 操作 Windows 桌面(截圖、點擊、打字)的 MC
     args = ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
 
 ## 要裝
-starship eza fzf bat ripgrep vim fastfetch bottom gh tailscale cloudflared herdr ttyd wakatime claude codex opencode pi ffmpeg uv snapclient node codegraph headless-chrome playwright-cli agent-config windows-mcp
+starship eza fzf bat ripgrep vim fastfetch bottom gh tailscale cloudflared herdr ttyd wakatime claude codex opencode pi ffmpeg uv snapclient node codegraph headless-chrome playwright-cli agent-config cua-driver windows-mcp
 
 ## 略過(裝不了)
 zsh btop earlyoom code-server openssh-server snapserver
@@ -113,6 +114,7 @@ idiomatic_version_file_enable_tools = ["node", "pnpm"]
 .chezmoiscripts/run_after_zz-install-failed-summary.ps1.tmpl
 .chezmoiscripts/run_onchange_after_create-gitconfig.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-agent-config.ps1.tmpl
+.chezmoiscripts/run_onchange_after_install-cua-driver.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-mise.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-official.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-wakatime.ps1.tmpl
@@ -205,6 +207,119 @@ function Invoke-Skillshare {
 if (-not (Test-Path (Join-Path $dir '.git'))) { Invoke-Skillshare init --git-root root --remote $remote --no-copy --no-skill --no-targets }
 Invoke-Skillshare install -g
 Invoke-Skillshare sync --all
+exit 0
+
+### .chezmoiscripts/run_onchange_after_install-cua-driver.ps1.tmpl
+$env:PSModulePath = (($env:PSModulePath -split ';') | Where-Object { $_ -notmatch '\\PowerShell\\|\\Microsoft\.PowerShell_' }) -join ';'
+function T([string]$b64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) }
+
+$retrying = $false
+$retry_key = 'install-cua-driver'
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $HOME ".local\state\dotfiles\retry\$retry_key")
+
+function skip_fail([string]$what, [string]$fix) {
+    if (-not $retry_key) { throw 'skip_fail: include ps1-retry first' }
+    Write-Host ((T '55Wl6YGOIHswfSjpgJnmrKHoo53lpLHmlZcs6Yyv6Kqk6KiK5oGv5Zyo5LiK6Z2iKTp7MX0=') -f $what, $fix)
+    $d = Join-Path $HOME '.local\state\dotfiles'
+    New-Item -ItemType Directory -Force (Join-Path $d 'retry') | Out-Null
+    [IO.File]::AppendAllText((Join-Path $d 'install-failed'), "- ${what}:${fix}`n", (New-Object Text.UTF8Encoding $false))
+    New-Item -ItemType File -Force (Join-Path $d "retry\$retry_key") | Out-Null
+}
+
+function Test-JunctionBlocked([string]$exe) {
+    try { [IO.Directory]::GetFiles((Split-Path $exe)) | Out-Null; return $false }
+    catch { return $_.Exception.InnerException.HResult -eq -2147024448 }
+}
+
+function Get-CuaDriverVersion([string]$exe) {
+    $global:LASTEXITCODE = 0
+    $output = @(& $exe --version 2>&1)
+    if ($LASTEXITCODE -ne 0 -or -not ($output -join '').Trim()) {
+        throw "Driver version check failed: $exe"
+    }
+    return ($output -join "`n").Trim()
+}
+
+function Assert-CuaDriverPackage([string]$directory, [string]$version) {
+    $files = @(Get-ChildItem -LiteralPath $directory -Recurse -File -ErrorAction Stop)
+    $expected = @('cua-cursor-theme.exe', 'cua-driver-uia.exe', 'cua-driver.exe', 'cua_driver_abi.h', 'cua_driver_node_runtime.node', 'cua_driver_sdk.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+    if ($files.Count -ne $expected.Count -or (Compare-Object ($expected | Sort-Object) @($files.Name | Sort-Object))) {
+        throw 'Unexpected Driver package inventory'
+    }
+    foreach ($file in $files) {
+        if ($file.DirectoryName -ne $directory -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected nested file or reparse point in Driver package'
+        }
+        if ($file.Extension -eq '.exe') {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName -ErrorAction Stop
+            $signer = $signature.SignerCertificate
+            if ($signature.Status -ne 'Valid' -or -not $signer -or $signer.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne 'Cua AI, Inc.') {
+                throw "Driver Authenticode verification failed: $($file.Name) ($($signature.Status))"
+            }
+        }
+    }
+    $actual = Get-CuaDriverVersion (Join-Path $directory 'cua-driver.exe')
+    if ($actual -notmatch ('(?<![0-9.])' + [regex]::Escape($version) + '(?![0-9.])')) {
+        throw "Unexpected Driver version: $actual"
+    }
+}
+
+function Install-CuaDriverRelease([string]$root, [string]$version, [string]$arch, [string]$url, [string]$sha256) {
+    $releases = Join-Path $root 'releases'
+    New-Item -ItemType Directory -Force $releases -ErrorAction Stop | Out-Null
+    $name = "$version-windows-$arch"
+    $destination = Join-Path $releases $name
+    $stage = Join-Path $root ('.stage-' + [Guid]::NewGuid().ToString('N'))
+    $pointerTemp = Join-Path $root ('.current-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        if (-not (Test-Path -LiteralPath $destination -ErrorAction Stop)) {
+            New-Item -ItemType Directory $stage -ErrorAction Stop | Out-Null
+            $zip = Join-Path $stage 'driver.zip'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -ErrorAction Stop
+            $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($actual -ine $sha256) { throw 'Driver ZIP SHA256 mismatch' }
+            $expanded = Join-Path $stage 'expanded'
+            Expand-Archive -LiteralPath $zip -DestinationPath $expanded -ErrorAction Stop
+            $package = Join-Path $expanded "cua-driver-rs-$name"
+            Assert-CuaDriverPackage $package $version
+
+            [IO.Directory]::Move($package, $destination)
+        }
+        Assert-CuaDriverPackage $destination $version
+        $json = @{ version = $version; arch = $arch } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($pointerTemp, $json, (New-Object Text.UTF8Encoding $false))
+        $pointer = Join-Path $root 'current.json'
+        if (Test-Path -LiteralPath $pointer -ErrorAction Stop) {
+            [IO.File]::Replace($pointerTemp, $pointer, [NullString]::Value)
+        } else {
+            [IO.File]::Move($pointerTemp, $pointer)
+        }
+        Write-Host "Driver ready: $(Join-Path $destination 'cua-driver.exe')"
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $pointerTemp -Force -ErrorAction SilentlyContinue
+    }
+}
+
+try {
+    $official = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'
+    if (Test-JunctionBlocked $official) {
+        throw 'Official Driver junction cannot be read in this session; check it in the desktop terminal without reinstalling'
+    }
+    if (Test-Path -LiteralPath $official -PathType Leaf -ErrorAction Stop) {
+        $version = Get-CuaDriverVersion $official
+        Write-Host "Official Driver preserved: $version ($official)"
+    } else {
+        Install-CuaDriverRelease -root (Join-Path $env:LOCALAPPDATA 'Programs\Cua\dotfiles-driver') `
+            -version '0.73.7' -arch 'x86_64' `
+            -url 'https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.7/cua-driver-rs-0.73.7-windows-x86_64.zip' `
+            -sha256 'd8a984cfad3207abab60fdf80e14b9aeefb81f7676d6f71941611efa264abf7c'
+    }
+} catch {
+    Write-Host $_
+    skip_fail 'cua-driver' (T 'RHJpdmVyIOacqueZvOW4g++8jOiIiueJiOS/neeVme+8m+aqouafpemMr+iqpOW+jOWGjei3kSBjaGV6bW9pIGFwcGx577yb5LiN6KaB5Z+36KGM5a6Y5pa5IGluc3RhbGxlciDmiJYgdXBkYXRlIC0tYXBwbHk=')
+}
 exit 0
 
 ### .chezmoiscripts/run_onchange_after_install-mise.ps1.tmpl

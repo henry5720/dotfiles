@@ -141,7 +141,7 @@ class ToolStatusTest(unittest.TestCase):
                     for word in ("不建議", "裝不了"):
                         if f"（{word}：" in line:
                             got[line.split(" ")[0]] = word
-                self.assertEqual(got, marks)
+                self.assertEqual(got, marks | {"cua-driver": "裝不了"})
 
     # ===============================================================
     # 預設組合扣掉不建議與裝不了的;沒改勾選照樣存用途
@@ -158,7 +158,7 @@ class ToolStatusTest(unittest.TestCase):
             with self.subTest(env=name):
                 out = self.init(env, "full").stdout
                 self.assertIn('    machineUse = "full"', out)
-                self.assertIn(self.tools_line([t for t in menu_tools() if t not in dropped]), out)
+                self.assertIn(self.tools_line([t for t in menu_tools() if t not in dropped | {"cua-driver"}]), out)
 
     def test_ticking_unsupported_on_top_of_full_saves_custom(self):
         labels = self.chezmoi(WSL, "execute-template", stdin='{{ includeTemplate "tool-menu-labels" . }}').stdout.splitlines()
@@ -396,7 +396,7 @@ exit 0
         got = {l.split(" ")[0] for l in self.labels(ANDROID) if "（裝不了：" in l}
         self.assertEqual(got, {"tailscale", "btop", "code-server", "headless-chrome", "playwright-cli",
                                "claude", "opencode", "pi", "herdr", "agent-config", "codegraph", "snapserver",
-                               "earlyoom", "bottom", "windows-mcp", "openssh-server"})
+                               "earlyoom", "bottom", "windows-mcp", "openssh-server", "cua-driver"})
 
     def test_android_codex_is_pkg(self):
         # #348:Termux 的 codex 走 termux-packages 的 codex,不跑官方 installer;設定目錄 ~/.codex 跟著部署

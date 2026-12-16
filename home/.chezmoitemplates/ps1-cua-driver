@@ -1,0 +1,74 @@
+{{- /* #466：只下載、核對官方 ZIP，完整解壓到自己的版本目錄；不借用或裁切官方 installer。
+       驗簽先於執行 --version；既有官方版只檢查能否執行，不改檔、不升級。
+       current.json 只存 version、arch，驗證完成才原子替換；locator 必須自己組路徑並驗 executable。
+       PowerShell 5.1，渲染只含 ASCII。函式留在同一模組，測試只替換外部 I/O。 */ -}}
+function Get-CuaDriverVersion([string]$exe) {
+    $global:LASTEXITCODE = 0
+    $output = @(& $exe --version 2>&1)
+    if ($LASTEXITCODE -ne 0 -or -not ($output -join '').Trim()) {
+        throw "Driver version check failed: $exe"
+    }
+    return ($output -join "`n").Trim()
+}
+
+function Assert-CuaDriverPackage([string]$directory, [string]$version) {
+    $files = @(Get-ChildItem -LiteralPath $directory -Recurse -File -ErrorAction Stop)
+    $expected = @('cua-cursor-theme.exe', 'cua-driver-uia.exe', 'cua-driver.exe', 'cua_driver_abi.h', 'cua_driver_node_runtime.node', 'cua_driver_sdk.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+    if ($files.Count -ne $expected.Count -or (Compare-Object ($expected | Sort-Object) @($files.Name | Sort-Object))) {
+        throw 'Unexpected Driver package inventory'
+    }
+    foreach ($file in $files) {
+        if ($file.DirectoryName -ne $directory -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected nested file or reparse point in Driver package'
+        }
+        if ($file.Extension -eq '.exe') {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName -ErrorAction Stop
+            $signer = $signature.SignerCertificate
+            if ($signature.Status -ne 'Valid' -or -not $signer -or $signer.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) -cne 'Cua AI, Inc.') {
+                throw "Driver Authenticode verification failed: $($file.Name) ($($signature.Status))"
+            }
+        }
+    }
+    $actual = Get-CuaDriverVersion (Join-Path $directory 'cua-driver.exe')
+    if ($actual -notmatch ('(?<![0-9.])' + [regex]::Escape($version) + '(?![0-9.])')) {
+        throw "Unexpected Driver version: $actual"
+    }
+}
+
+function Install-CuaDriverRelease([string]$root, [string]$version, [string]$arch, [string]$url, [string]$sha256) {
+    $releases = Join-Path $root 'releases'
+    New-Item -ItemType Directory -Force $releases -ErrorAction Stop | Out-Null
+    $name = "$version-windows-$arch"
+    $destination = Join-Path $releases $name
+    $stage = Join-Path $root ('.stage-' + [Guid]::NewGuid().ToString('N'))
+    $pointerTemp = Join-Path $root ('.current-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        if (-not (Test-Path -LiteralPath $destination -ErrorAction Stop)) {
+            New-Item -ItemType Directory $stage -ErrorAction Stop | Out-Null
+            $zip = Join-Path $stage 'driver.zip'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -ErrorAction Stop
+            $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($actual -ine $sha256) { throw 'Driver ZIP SHA256 mismatch' }
+            $expanded = Join-Path $stage 'expanded'
+            Expand-Archive -LiteralPath $zip -DestinationPath $expanded -ErrorAction Stop
+            $package = Join-Path $expanded "cua-driver-rs-$name"
+            Assert-CuaDriverPackage $package $version
+{{/* 版本目錄只新增、不覆寫；檔案鎖住或同時安裝失敗時不動舊版。 */}}
+            [IO.Directory]::Move($package, $destination)
+        }
+        Assert-CuaDriverPackage $destination $version
+        $json = @{ version = $version; arch = $arch } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($pointerTemp, $json, (New-Object Text.UTF8Encoding $false))
+        $pointer = Join-Path $root 'current.json'
+        if (Test-Path -LiteralPath $pointer -ErrorAction Stop) {
+            [IO.File]::Replace($pointerTemp, $pointer, [NullString]::Value)
+        } else {
+            [IO.File]::Move($pointerTemp, $pointer)
+        }
+        Write-Host "Driver ready: $(Join-Path $destination 'cua-driver.exe')"
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $pointerTemp -Force -ErrorAction SilentlyContinue
+    }
+}
