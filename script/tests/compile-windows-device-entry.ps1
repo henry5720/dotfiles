@@ -13,7 +13,7 @@ $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $script:DeviceEntryCode = Get-Content -LiteralPath (Join-Path $repo 'home\.chezmoitemplates\windows-device-launcher.cs') -Raw -Encoding UTF8
 function Legacy-IdentityDiagnostic {
     $value = @(& $Uv --version)
-    [ordered]@{legacy_uv_exit=$LASTEXITCODE; legacy_uv_count=$value.Count; legacy_uv_text=($value -join '')} | ConvertTo-Json -Compress
+    [ordered]@{legacy_uv_exit=$LASTEXITCODE; legacy_uv_count=$value.Count; legacy_uv_text=($value -join ''); executable_extensions=$env:PATHEXT} | ConvertTo-Json -Compress
 }
 Legacy-IdentityDiagnostic
 Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries $Entries -RegisteredPath $env:PATH | ConvertTo-Json -Compress

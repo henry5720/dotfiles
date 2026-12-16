@@ -74,6 +74,8 @@ def main():
         assert Path(env[name]).resolve().is_relative_to(root), 'Refuse non-isolated ' + name
     # Bootstrap／harness 自己用 UTF-8；被測入口不可靠測試偷偷設定 Python encoding。
     env["NO_COLOR"] = "1"
+    # 受控 PATH 不等於刪掉 Windows executable extension 契約；不繼承使用者自訂副檔名。
+    env["PATHEXT"] = ".COM;.EXE;.BAT;.CMD"
     # 官方 server-process.ts 的控制；禁用 upward project scan 與模型抓取，不讀 host project 設定。
     env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
     env["OPENCODE_DISABLE_MODELS_FETCH"] = "1"
