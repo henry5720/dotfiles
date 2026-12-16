@@ -12,6 +12,7 @@ $env:XDG_STATE_HOME = Join-Path $root 'xdg state'
 $env:XDG_CACHE_HOME = Join-Path $root 'xdg cache'
 $env:UV_CACHE_DIR = Join-Path $root 'uv cache'
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'uv python'
+$env:UV_PYTHON_INSTALL_REGISTRY = '0'
 $env:UV_TOOL_DIR = Join-Path $root 'uv tools'
 $env:UV_TOOL_BIN_DIR = Join-Path $root 'uv bin'
 $env:UV_NO_CONFIG = 'true'
@@ -37,7 +38,7 @@ $oc = Get-Tool 'opencode-2.5.1' 'https://github.com/anomalyco/opencode/releases/
 $ss = Get-Tool 'skillshare-0.38.6' 'https://github.com/runkids/skillshare/releases/download/v0.38.6/skillshare_0.38.6_windows_amd64.zip' '63af5fc4a937d6ffef7da68b43f17d4bc72280a28c55a85fa5e7bebcaa93d27a' 'skillshare.exe'
 $uv = Get-Tool 'uv-0.13.16' 'https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-pc-windows-msvc.zip' '340717c4fb84fe07e4ffe8fa44c2108626992f7a0c8607dfe780ff7cb915c351' 'uv.exe'
 $cm = Get-Tool 'chezmoi-2.74.0' 'https://github.com/twpayne/chezmoi/releases/download/v2.74.0/chezmoi_2.74.0_windows_amd64.zip' '13dee2831d371c6ce2ac30fc9ae1aad4f70c68e7d44700f6129fe4b244ee7a95' 'chezmoi.exe'
-& $uv python install 3.12.12
+& $uv python install --no-registry 3.12.12
 if ($LASTEXITCODE -ne 0) { throw 'Isolated Python install failed' }
 $env:UV_PYTHON_DOWNLOADS = 'never'
 $req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'

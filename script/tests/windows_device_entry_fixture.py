@@ -60,7 +60,7 @@ def main():
         "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
         "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "UV_CACHE_DIR",
         "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_NO_CONFIG", "UV_PYTHON_PREFERENCE",
-        "UV_PYTHON_DOWNLOADS", "DOTFILES_SHA", "CONSUMER_SHA"}}
+        "UV_PYTHON_DOWNLOADS", "UV_PYTHON_INSTALL_REGISTRY", "DOTFILES_SHA", "CONSUMER_SHA"}}
     # Bootstrap／harness 自己用 UTF-8；被測入口不可靠測試偷偷設定 Python encoding。
     env["NO_COLOR"] = "1"
     assert "PYTHONUTF8" not in env and "PYTHONIOENCODING" not in env
@@ -122,8 +122,14 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         row = mcp.get("servers", mcp)["windows-mcp"]
         assert row["command"] == [portable["command"], "mcp", "windows-mcp"], row
         print("GENERATED_ARGV=" + json.dumps(row["command"], ensure_ascii=False))
-        # 先重現缺少入口；mcp list 的 exit 0 不代表 server connected。
+        # Skillshare 0.38.6 產生舊 flat mcp；OpenCode 2.5.1 讀 mcp.servers。
+        # 用真 OpenCode CLI 寫自己的 schema，完整沿用 Skillshare argv，不手造 client config。
+        run([str(args.opencode), "mcp", "add", "--global", "windows-mcp", "--", *row["command"]], env, cwd)
+        native = json.loads((config_dir / "opencode.json").read_text(encoding="utf-8"))
+        assert native["mcp"]["servers"]["windows-mcp"]["command"] == row["command"]
+        # 必須先看到已配置的 server；No MCP servers configured 不是缺入口的紅燈。
         baseline = run([str(args.opencode), "--standalone", "mcp", "list"], env, cwd, check=False)
+        assert "windows-mcp" in baseline["stdout"], "OpenCode did not load the generated server"
         assert not is_connected(baseline["stdout"]), "Baseline unexpectedly connected"
         assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Baseline launched backend"
         print("RED=MISSING_NATIVE_ENTRY")
