@@ -122,4 +122,4 @@ if (@('bad-hash', 'missing-exe', 'nested-package', 'directory-as-file', 'bad-sig
 }
 if ([IO.File]::ReadAllText($oldExe) -ne 'old-driver') { throw 'Old release changed' }
 if (@(Get-ChildItem $managed -Filter '.stage-*').Count -ne 0) { throw 'Staging directory leaked' }
-Write-Host "PASS $Case downloads=$script:downloads signatures=$script:signatures versions=$script:versions"
+Write-Host "PASS $Case powershell=$($PSVersionTable.PSVersion) downloads=$script:downloads signatures=$script:signatures versions=$script:versions"

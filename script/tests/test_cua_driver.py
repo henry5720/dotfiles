@@ -76,6 +76,9 @@ class CuaDriverTest(unittest.TestCase):
                     text=True, encoding='utf-8', capture_output=True, timeout=30)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertIn('PASS ' + case, run.stdout)
+                if case not in ('fresh', 'repeat', 'path-spelling', 'missing', 'official', 'directory-only', 'installed'):
+                    self.assertIn('略過 cua-driver', run.stdout)  # 驗 5.1 到 Python 的 UTF-8 邊界
+                print(next(line for line in run.stdout.splitlines() if line.startswith('PASS ')), flush=True)
 
     def test_version_checker_executes_real_command_and_rejects_failure(self):
         # Linux 上用假 shell executable 跑真正 Get-CuaDriverVersion，不用 Driver 來驗簽。
