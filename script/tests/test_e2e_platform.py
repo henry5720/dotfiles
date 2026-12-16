@@ -2,9 +2,14 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_render_snapshot import Renderer
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -134,6 +139,24 @@ class E2EPlatformTest(unittest.TestCase):
             self.assertEqual(calls.read_text().splitlines(), ["info"])
             self.assertIn("unsupported", p.stdout)
             self.assertNotIn("全部通過", p.stdout)
+
+    def test_linux_full_only_excludes_two_windows_only_tools(self):
+        p = self.run_shell('printf "%s\\n%s\\n" "$FULL_TOOLS" "$LINUX_FULL"')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        all_tools, linux = [line.split("/") for line in p.stdout.splitlines()]
+        windows_only = {"windows-mcp", "cua-driver"}
+        self.assertTrue(windows_only <= set(all_tools))
+        self.assertEqual(linux, [t for t in all_tools if t not in windows_only])
+
+    def test_windows_full_keeps_two_windows_only_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Renderer(tmp)
+            menu = r.menu("windows")
+            config = tomllib.loads(r.init("windows", "full", menu))
+        self.assertTrue({"windows-mcp", "cua-driver"} <= set(config["data"]["tools"]))
+        for name in ("windows-mcp", "cua-driver"):
+            label = next(line for line in menu.splitlines() if line.startswith(name + " "))
+            self.assertNotIn("裝不了", label)
 
     def test_explicit_amd64_menu_still_checks_chrome_support(self):
         p = self.run_shell('CTR_ENV=\'{"chezmoi":{"os":"linux","arch":"arm64",'

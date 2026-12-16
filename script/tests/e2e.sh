@@ -361,8 +361,9 @@ TOOLS_FIRST=zsh/starship/eza/fzf/bat/ripgrep/vim/fastfetch/btop/bottom/earlyoom/
 # 各用途的預設組合(獨立的期望值,不從 config 樣板抄)。完整 = 選單上全部,從 tool-menu 讀。
 LEAN_TOML='    tools = ["zsh", "starship", "eza", "fzf", "bat", "ripgrep", "vim", "fastfetch"]'
 FULL_TOOLS=$(grep -E '^[a-z]' "$REPO/home/.chezmoitemplates/tool-menu" | cut -d' ' -f1 | paste -sd/)
-# Linux、macOS 的完整:windows-mcp 只裝在 Windows 主機(#343),每台非 Windows 都裝不了、完整不勾
+# Linux、macOS 的完整:windows-mcp、cua-driver 只裝在 Windows 主機,非 Windows 完整不勾
 LINUX_FULL=${FULL_TOOLS/\/windows-mcp/}
+LINUX_FULL=${LINUX_FULL/\/cua-driver/}
 toml_list() {  # toml_list a/b/c → config 裡 tools 那一行
   local t out=()
   for t in ${1//\// }; do out+=("\"$t\""); done
@@ -976,7 +977,7 @@ scenario_ubuntu() {
     check "$ov 的選單列 playwright-cli、沒有標註,勾了照存" \
       "! grep -qE '（(裝不了|不建議)：' <<<$(printf '%q' "$label") && chezmoi --config /tmp/fresh-env.toml execute-template --init --no-tty --override-data '$ov' $(printf '%q ' "${INIT_FLAGS[@]}") --promptMultichoice $(printf '%q' "$label") < $tmpl/.chezmoi.toml.tmpl | grep -qxF '$(toml_list playwright-cli)'"
   done
-  check "(對照)非 WSL 的 amd64 選單除了只裝在 Windows 主機的 windows-mcp,沒有任何標註" "! grep -v '^windows-mcp ' <<<$(printf '%q' "$(menu_labels '{"chezmoi":{"arch":"amd64"}}')") | grep -qE '（(裝不了|不建議)：'"
+  check "(對照)非 WSL 的 amd64 選單除了只裝在 Windows 主機的 windows-mcp、cua-driver,沒有任何標註" "! grep -Ev '^(windows-mcp|cua-driver) ' <<<$(printf '%q' "$(menu_labels '{"chezmoi":{"arch":"amd64"}}')") | grep -qE '（(裝不了|不建議)：'"
   label=$(menu_choice tailscale "$wsl")
   check "WSL 的選單 tailscale 標不建議,勾了照存" \
     "grep -q '（不建議：網路借 Windows' <<<$(printf '%q' "$label") && chezmoi --config /tmp/fresh-env.toml execute-template --init --no-tty --override-data '$wsl' $(printf '%q ' "${INIT_FLAGS[@]}") --promptMultichoice $(printf '%q' "$label") < $tmpl/.chezmoi.toml.tmpl | grep -qxF '$(toml_list tailscale)'"
