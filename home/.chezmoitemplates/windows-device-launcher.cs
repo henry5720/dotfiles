@@ -236,6 +236,7 @@ internal static class DeviceEntry
         {
             // self 佔唯一 slot：先由 OS 封住新後代，才可安全 drain 一次 snapshot。
             // 清 kill flag 後仍保留此限制直到 self exit，不能再開 spawn 空窗。
+            Stopwatch cleanupClock = Stopwatch.StartNew();
             SetFlags(0x2008, 1);
             bool clean = true;
             IntPtr buffer = Marshal.AllocHGlobal(65536);
@@ -278,10 +279,16 @@ internal static class DeviceEntry
                         if (!TerminateProcess(child, 1))
                         {
                             int error = Marshal.GetLastWin32Error();
-                            if (WaitForSingleObject(child, 0) != 0)
-                                throw new System.ComponentModel.Win32Exception(error);
+                            uint remaining = (uint)Math.Max(0L, 5000L - cleanupClock.ElapsedMilliseconds);
+                            uint outcome = WaitForSingleObject(child, remaining);
+                            int waitError = outcome == 0xFFFFFFFF ? Marshal.GetLastWin32Error() : 0;
+                            if (outcome != 0)
+                                throw new System.ComponentModel.Win32Exception(error,
+                                    "descendant cleanup wait=" + outcome + " native=" + waitError);
                         }
-                        if (WaitForSingleObject(child, 5000) != 0) throw new TimeoutException("descendant cleanup");
+                        // 整次 Complete 共用 5000ms，不因 snapshot PID 數量而倍增等待。
+                        uint budget = (uint)Math.Max(0L, 5000L - cleanupClock.ElapsedMilliseconds);
+                        if (WaitForSingleObject(child, budget) != 0) throw new TimeoutException("descendant cleanup");
                     }
                     finally { CloseHandle(child); }
                 }

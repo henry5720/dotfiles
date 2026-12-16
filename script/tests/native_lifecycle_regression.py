@@ -5,7 +5,7 @@ import os
 import subprocess
 import uuid
 from ctypes import wintypes as w
-from instrument_lifecycle_api import instrument
+from instrument_lifecycle_branches import branch_copy
 
 HELPER = r'''import ctypes,json,os,subprocess,sys
 from ctypes import wintypes as w
@@ -44,7 +44,9 @@ if sys.argv[1]=='helper':
 
 def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     fixed=(dotfiles/'home/.chezmoitemplates/windows-device-launcher.cs').read_text(encoding='utf-8')
-    (root/'lifecycle-api-instrumented.cs').write_text(instrument(fixed),encoding='utf-8')
+    import hashlib
+    assert hashlib.sha256(fixed.encode()).hexdigest()=='1441d53183ecbc0964eb1e2cb310b2d32bd833b5d5922cc8eb33af7e7e6d68f4'
+    (root/'lifecycle-branch-instrumented.cs').write_text(branch_copy(fixed),encoding='utf-8')
     run([powershell,'-NoProfile','-NonInteractive','-File',str(dotfiles/'script/tests/compile-lifecycle-regression.ps1'),
          '-Dotfiles',str(dotfiles),'-Root',str(root),'-Git',str(git)],env,cwd)
     k=job.k
@@ -59,14 +61,14 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     try:
         entry.write_text('import runpy,sys\nsys.argv=['+repr(str(helper))+',"entry"]\nrunpy.run_path('+repr(str(helper))+',run_name="__main__")\n',encoding='utf-8')
         # 舊版127/late=false保留於run49915862958；不再以必須洩漏卡住candidate。
-        for case in ('candidate',):
+        for case in ('candidate','signaled','timeout','waitfailed'):
             directory=root/('lifecycle-'+case)
             (directory/'remote-access.json').write_text(json.dumps({'version':1,'uv':str(uv),'source':str(source),'entry':'remote-access'}),encoding='utf-8')
             token='Local\\late-descendant-'+uuid.uuid4().hex
             events={s:k.CreateEventW(None,True,False,token+s) for s in ('ready','prepare','prepared','snapshot','resume','done','stop')}
             assert all(events.values())
             ids=root/(case+'-late.json')
-            proc=job.popen([str(directory/'remote-access.exe')],env={**env,'LIFECYCLE_BARRIER':token,'LIFECYCLE_IDS':str(ids)},cwd=cwd,
+            proc=job.popen([str(directory/'remote-access.exe')],env={**env,'LIFECYCLE_BARRIER':token,'LIFECYCLE_IDS':str(ids),'LIFECYCLE_BRANCH':case},cwd=cwd,
                            creationflags=0x08000000,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             owned=[]
             try:
@@ -83,8 +85,14 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
                 print('CANDIDATE_API_TRACE='+stderr.decode('utf-8'),flush=True)
                 print('CANDIDATE_HANDSHAKE='+json.dumps({'exit':proc.returncode,**data}),flush=True)
                 assert stdout==b'',stdout
-                assert k.WaitForSingleObject(helper_handle,5000)==0
-                if case=='red':
+                if case not in ('timeout','waitfailed'):
+                    assert k.WaitForSingleObject(helper_handle,5000)==0
+                if case in ('timeout','waitfailed'):
+                    assert proc.returncode not in (0,37,70),(proc.returncode,stderr)
+                    target=b'outcome=258' if case=='timeout' else b'outcome=4294967295 native=6'
+                    assert target in stderr,stderr
+                    print('GREEN=SYNTHETIC_FAILURE_NOT_ACCEPTED_'+case+'; exit='+str(proc.returncode),flush=True)
+                elif case=='red':
                     late_alive=bool(late and k.WaitForSingleObject(late,0)==258)
                     print('OLD_REGRESSION_OBSERVED='+json.dumps({'exit':proc.returncode,'late_alive_after_exit':late_alive,'stderr':stderr.decode('utf-8')}),flush=True)
                     assert proc.returncode in (70,127),(proc.returncode,stderr)
@@ -93,7 +101,11 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
                 else:
                     assert proc.returncode==70 and b'forced descendant cleanup' in stderr,(proc.returncode,stderr)
                     assert data['spawn']=='rejected' and data['native']==1816,data
-                    print('GREEN=CANDIDATE_NORMAL_EXIT70_SEALS_LATE_SPAWN_NATIVE1816',flush=True)
+                    if case=='signaled':
+                        assert b'SYNTHETIC_BRANCH outcome=0' in stderr,stderr
+                        print('GREEN=SYNTHETIC_TERMINATE_FAILURE_SIGNALED_ACCEPTED',flush=True)
+                    else:
+                        print('GREEN=CANDIDATE_NORMAL_EXIT70_SEALS_LATE_SPAWN_NATIVE1816',flush=True)
                 assert control.poll() is None,'Sibling affected'
                 observations[case]=data
             finally:
