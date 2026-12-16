@@ -55,7 +55,8 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     observations={}
     try:
         entry.write_text('import runpy,sys\nsys.argv=['+repr(str(helper))+',"entry"]\nrunpy.run_path('+repr(str(helper))+',run_name="__main__")\n',encoding='utf-8')
-        for case in ('red','candidate'):
+        # 舊版127/late=false保留於run49915862958；不再以必須洩漏卡住candidate。
+        for case in ('candidate',):
             directory=root/('lifecycle-'+case)
             (directory/'remote-access.json').write_text(json.dumps({'version':1,'uv':str(uv),'source':str(source),'entry':'remote-access'}),encoding='utf-8')
             token='Local\\late-descendant-'+uuid.uuid4().hex

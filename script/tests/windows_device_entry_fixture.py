@@ -194,6 +194,7 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
                                                "exit": cmd_signal["exit"]}), flush=True)
         # 用既有 WinPS5.1 編譯固定 repo source，路徑只進 manifest data，不拼程式碼。
         powershell = str(Path(env["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+        regression(JOB, run, powershell, args.dotfiles, root, source, args.uv, args.git, env, cwd)
         production = render(args, env, root)
         assert production.isascii()
         production_path = root / "production-installer.ps1"

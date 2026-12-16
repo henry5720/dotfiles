@@ -67,7 +67,7 @@ jobs:
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
             $consumer = 'ad7c3a17ce0d57decb3ad73afd305f2e2973a89e'
-            $phase = 'lifecycle-regression'
+            $phase = 'full'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
             $consumer = $env:INPUT_CONSUMER_SHA
