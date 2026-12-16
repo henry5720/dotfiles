@@ -14,6 +14,7 @@ from windows_process_job import WindowsProcessJob
 from opencode_native_lease import probe
 from native_compiler_matrix import check_compiler_matrix
 from native_resolver_checks import check_resolver
+from native_job_limit_prototype import prototype
 from native_launcher_checks import check_launcher, check_real_cli, check_gateway_bytes
 
 JOB = None
@@ -61,6 +62,7 @@ def main():
     for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi", "mise"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--compiler-matrix-only', action='store_true')
+    parser.add_argument('--job-limit-prototype-only', action='store_true')
     args = parser.parse_args()
     root = args.root.resolve()
     assert os.name == "nt", "Native Windows only; no POSIX substitution"
@@ -133,6 +135,11 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         "targets": {}, "mcp": {"targets": ["opencode"]}}), encoding="utf-8")
     JOB = WindowsProcessJob()
     try:
+        if args.job_limit_prototype_only:
+            powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
+            prototype(JOB, run, powershell, args.dotfiles, root, env, cwd)
+            print('DIAGNOSTIC_ONLY=job-limit; production lifecycle NOT_FIXED; MCP NOT_RUN', flush=True)
+            return
         if args.compiler_matrix_only:
             powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
             results = check_compiler_matrix(run, args.dotfiles, powershell, env, root, cwd)
