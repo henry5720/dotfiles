@@ -72,12 +72,7 @@ internal static class DeviceEntry
             start.RedirectStandardInput = false;
             start.RedirectStandardOutput = false;
             start.RedirectStandardError = false;
-            int code;
-            using (Process child = Process.Start(start))
-            {
-                child.WaitForExit();
-                code = child.ExitCode;
-            }
+            int code = RunChild(start);
             bool clean = job.Complete();
             job = null;
             if (!clean) { Console.Error.WriteLine("native entry: forced descendant cleanup"); return 70; }
@@ -91,6 +86,90 @@ internal static class DeviceEntry
                 (win32 == null ? "" : " code=" + win32.NativeErrorCode));
             if (job != null) job.Complete();
             return 127;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    private struct Startup
+    {
+        public int size;
+        public IntPtr reserved, desktop, title;
+        public uint x, y, width, height, xChars, yChars, fill, flags;
+        public ushort show, reservedSize;
+        public IntPtr reservedBytes, input, output, error;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ChildInfo { public IntPtr process, thread; public uint pid, tid; }
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr GetStdHandle(int kind);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
+    [DllImport("kernel32.dll", SetLastError=true)]
+    private static extern bool DuplicateHandle(IntPtr sourceProcess, IntPtr source, IntPtr targetProcess,
+        out IntPtr target, uint access, bool inherit, uint options);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr security,
+        uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern bool CreateProcess(string application, StringBuilder command, IntPtr processSecurity,
+        IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string cwd,
+        ref Startup startup, out ChildInfo child);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
+    private static IntPtr InheritableStandard(int kind)
+    {
+        IntPtr source = GetStdHandle(kind);
+        bool nul = source == IntPtr.Zero || source == new IntPtr(-1);
+        if (nul)
+        {
+            source = CreateFile("NUL", kind == -10 ? 0x80000000U : 0x40000000U, 3,
+                IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (source == new IntPtr(-1)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        }
+        try
+        {
+            IntPtr result;
+            if (!DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), out result, 0, true, 2))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            return result;
+        }
+        finally { if (nul) CloseHandle(source); }
+    }
+
+    private static int RunChild(ProcessStartInfo start)
+    {
+        if (start.UseShellExecute) throw new ArgumentException("shell execution is forbidden");
+        // .NET Framework 在 hidden-console/no-redirect 情境會遺失 stdio；直接傳既有 pipe handles。
+        // 不 relay、不改編碼，不改原 handle 的 inheritance flag。
+        Startup startup = new Startup();
+        startup.size = Marshal.SizeOf(typeof(Startup));
+        startup.flags = 0x100; // STARTF_USESTDHANDLES
+        ChildInfo child = new ChildInfo();
+        try
+        {
+            startup.input = InheritableStandard(-10);
+            startup.output = InheritableStandard(-11);
+            startup.error = InheritableStandard(-12);
+            StringBuilder line = new StringBuilder(Quote(start.FileName) + " " + start.Arguments);
+            uint flags = GetConsoleWindow() == IntPtr.Zero ? 0x08000000U : 0U; // 無新 console 視窗。
+            if (!CreateProcess(start.FileName, line, IntPtr.Zero, IntPtr.Zero, true, flags,
+                IntPtr.Zero, null, ref startup, out child))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if (WaitForSingleObject(child.process, 0xFFFFFFFF) != 0)
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            uint code;
+            if (!GetExitCodeProcess(child.process, out code))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            return unchecked((int)code);
+        }
+        finally
+        {
+            if (child.thread != IntPtr.Zero) CloseHandle(child.thread);
+            if (child.process != IntPtr.Zero) CloseHandle(child.process);
+            if (startup.input != IntPtr.Zero) CloseHandle(startup.input);
+            if (startup.output != IntPtr.Zero) CloseHandle(startup.output);
+            if (startup.error != IntPtr.Zero) CloseHandle(startup.error);
         }
     }
 

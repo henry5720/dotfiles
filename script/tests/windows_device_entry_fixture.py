@@ -171,6 +171,12 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         assert launcher.is_file()
         # 與 harness bootstrap 不同的空 cache，讓真 launcher 自己重建 source requirements。
         env["UV_CACHE_DIR"] = str(root / "launcher cold cache")
+        # 同一 v1 argv 的直接UV對照，使用另一個空cache，不替native冷啟動暖cache。
+        direct = run([str(args.uv), "run", "--quiet", "--no-project", "--python", ">=3.11",
+                      "--with-requirements", str(source / "skills/remote-access/scripts/requirements-mcp.txt"),
+                      "python", "-B", str(source / "skills" / entry / "scripts" / entry), "--help"],
+                     {**env, "UV_CACHE_DIR": str(root / "direct uv cold cache")}, cwd, creationflags=0x08000000)
+        assert direct["stdout"], "Direct UV source help must produce output"
         # 先量冷啟動CLI，不讓MCP client的request timeout掩蓋stdio／依賴／argv問題。
         expected_entries = ["remote-access"]
         if (source / "skills/device-access/scripts/device-access").is_file():
