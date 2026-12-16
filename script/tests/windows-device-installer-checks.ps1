@@ -97,7 +97,6 @@ try {
         $unknown = Join-Path $case $conflict
         [IO.File]::WriteAllText($unknown, '{"owner":"someone-else","keep":true}')
         $before = Get-DeviceEntryHash $unknown
-        Write-Host ('CONFLICT_PATH_METADATA=' + (@{input=$case; resolved=(Resolve-Path -LiteralPath $case).ProviderPath; matches=(Test-DeviceEntryPathList $case $case)} | ConvertTo-Json -Compress))
         Reject { Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries $Entries -RegisteredPath $case } -Reason 'Unowned|Unknown'
         if ((Get-DeviceEntryHash $unknown) -cne $before -or @(Get-ChildItem -LiteralPath $case).Count -ne 2) { throw 'Unknown file was changed' }
     }
