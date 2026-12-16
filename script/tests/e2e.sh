@@ -5,6 +5,7 @@
 # 用法:
 #   bash script/tests/e2e.sh [ubuntu|termux|noroot]     # 預設 ubuntu;noroot = 沒有 root 的 Ubuntu
 # 主機要有 docker、chezmoi、python3(選單文字在主機上渲染,見 menu_labels)。
+# exit 0 = pass,1 = fail,77 = Termux 原生映像 unsupported(建置前結束,不是 pass)。
 #
 # 環境變數:
 #   E2E_TAG=<字串>   容器名與映像 tag 的後綴,平行跑時避免撞名(預設 local)
@@ -27,9 +28,10 @@
 # 要加選裝工具:TOOL_CHECK 加一行,再決定 scenario_ubuntu 裡勾不勾(TOOLS_FIRST／check_no_tool)。
 # step  = 前提步驟,失敗就整個停(後面的檢查沒有意義)
 # check = 檢查項目,失敗會記下來、印出輸出,繼續跑下一項
-set -uo pipefail
+# source 只載入測試函式與資料,不要改呼叫者的 shell options。
+if [[ "${BASH_SOURCE[0]}" = "$0" ]]; then set -uo pipefail; fi
 
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 TARGET=${1:-ubuntu}
 TAG=${E2E_TAG:-local}
 IMAGE="dotfiles-e2e-$TARGET:$TAG"
@@ -266,9 +268,67 @@ use_choice() {  # use_choice minimal → --promptChoice 的值(…=m)
 TOOLS_PROMPT='選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）'
 # 選單上的選項是「工具名 + 說明」,這台不建議／裝不了的後面再標原因,--promptMultichoice 要給這串。
 # 排版與標註只寫在 home/.chezmoitemplates/tool-menu-labels:在主機上用主機的 chezmoi 渲染它
-# (第一次 init 時容器裡還沒有 chezmoi)。環境先釘成容器的(amd64、非 WSL 的 Ubuntu),
-# 主機自己是 WSL 或 ARM 也不影響;要模擬別的環境就給第二個參數,跟 --override-data 一樣的 JSON。
-CTR_ENV='{"chezmoi":{"os":"linux","arch":"amd64","kernel":{"osrelease":"6.8.0-e2e"},"osRelease":{"id":"ubuntu","idLike":"debian"}}}'
+# (第一次 init 時容器裡還沒有 chezmoi)。prepare_target 先探測映像與執行架構,
+# 再設 CTR_ENV;不拿主機的架構冒充 target。模擬別的環境給第二個參數。
+CTR_ENV='{}'
+normalize_arch() {
+  case "$1" in
+    aarch64|arm64) echo arm64 ;;
+    x86_64|amd64) echo amd64 ;;
+    armv7l|arm) echo arm ;;
+    i686|386) echo 386 ;;
+    *) echo "$1" ;;
+  esac
+}
+
+prepare_target() {
+  local engine image_arch runtime tag pull_log
+  engine=$(docker info --format '{{.Architecture}}') || return 1
+  engine=$(normalize_arch "$engine")
+  BASE_IMAGE=ubuntu:24.04
+  if [ "$TARGET" = termux ]; then
+    # 官方映像按架構分 tag:https://github.com/termux/termux-docker#usage
+    case "$engine" in
+      arm64) tag=aarch64 ;; amd64) tag=x86_64 ;; arm) tag=arm ;; 386) tag=i686 ;;
+      *) red "== unsupported:Termux 沒有 $engine 的原生映像"; return 77 ;;
+    esac
+    BASE_IMAGE=termux/termux-docker:$tag
+  fi
+  # 缺原生 manifest 才是 unsupported;網路、registry 或權限失敗仍是 fail。
+  if ! pull_log=$(docker pull "$BASE_IMAGE" 2>&1); then
+    printf '%s\n' "$pull_log" >&2
+    if [ "$TARGET" = termux ] && grep -Eq 'manifest unknown|no matching manifest' <<<"$pull_log"; then
+      red "== unsupported:$BASE_IMAGE 沒有原生 manifest,尚未建置"
+      return 77
+    fi
+    return 1
+  fi
+  printf '%s\n' "$pull_log" >&2
+  image_arch=$(docker image inspect --format '{{.Architecture}}' "$BASE_IMAGE") || return 1
+  TARGET_ARCH=$(normalize_arch "$image_arch")
+  bold "架構:host=$(uname -m) engine=$engine image=$BASE_IMAGE/$TARGET_ARCH"
+  if [ "$TARGET_ARCH" != "$engine" ]; then
+    red "== unsupported:映像 $TARGET_ARCH 不是 engine $engine 的原生架構(不安裝 binfmt)"
+    [ "$TARGET" = termux ] && return 77
+    return 1
+  fi
+  if ! runtime=$(docker run --rm "$BASE_IMAGE" bash -lc 'uname -m' 2>&1); then
+    printf '%s\n' "$runtime" >&2
+    # exit 255 本身不能證明架構問題:daemon、權限或 bootstrap 壞掉仍應算 fail。
+    if [ "$TARGET" = termux ] && grep -Eq '(^|: )exec format error([[:space:]]|$)' <<<"$runtime"; then
+      red "== unsupported:$BASE_IMAGE 回報 exec format error,尚未建置"
+      return 77
+    fi
+    red "✗ $BASE_IMAGE 執行探測失敗,尚未建置"
+    return 1
+  fi
+  runtime=$(normalize_arch "$(printf '%s\n' "$runtime" | tail -n1)")
+  [ "$runtime" = "$TARGET_ARCH" ] || { red "✗ image=$TARGET_ARCH runtime=$runtime 不一致"; return 1; }
+  CTR_ENV="{\"chezmoi\":{\"os\":\"linux\",\"arch\":\"$TARGET_ARCH\",\"kernel\":{\"osrelease\":\"6.8.0-e2e\"},\"osRelease\":{\"id\":\"ubuntu\",\"idLike\":\"debian\"}}}"
+  UBUNTU_FULL=$LINUX_FULL
+  [ "$TARGET_ARCH" = amd64 ] || UBUNTU_FULL=${LINUX_FULL/\/headless-chrome\///}
+  bold "架構:runtime=$runtime render=$TARGET_ARCH"
+}
 menu_labels() {  # menu_labels [override-json] → 選單上每一行
   local env
   env=$(python3 -c '
@@ -551,7 +611,22 @@ scenario_ubuntu() {
   # ai-profile 是 python3 腳本,python3 寫成 codex 的依賴套件(#421);映像本來沒有 python3
   check "python3 跟著 codex 的依賴套件裝好" "dpkg-query -W -f='\${Status}' python3 | grep -q 'install ok installed'"
   step "e2e 自己的檢查要用的 ${E2E_UBUNTU_TOOLS[*]}(不是基底)" "sudo apt-get update -qq && sudo apt-get install -y -qq ${E2E_UBUNTU_TOOLS[*]} >/dev/null"
-  for t in ${TOOLS_FIRST//\// }; do check_tool "$t"; done
+  if [ "$TARGET_ARCH" != amd64 ]; then
+    # Google Chrome 沒有 Linux ARM64 版;測試用 Playwright 官方的 Chromium,
+    # 不改 dotfiles 的裝法,DOM、錄影、show 斷言仍實際執行。
+    step "e2e 在 ARM 安裝 Playwright Chromium(不是 Google Chrome)" \
+      "$PWCLI playwright-cli install-browser chromium --with-deps"
+    PWCLI="${PWCLI/PLAYWRIGHT_MCP_SANDBOX=false/PLAYWRIGHT_MCP_SANDBOX=false PLAYWRIGHT_MCP_BROWSER=chromium}"
+    TOOL_CHECK[playwright-cli]="${TOOL_CHECK[playwright-cli]/PLAYWRIGHT_MCP_SANDBOX=false/PLAYWRIGHT_MCP_SANDBOX=false PLAYWRIGHT_MCP_BROWSER=chromium}"
+  fi
+  for t in ${TOOLS_FIRST//\// }; do
+    if [ "$t" = headless-chrome ] && [ "$TARGET_ARCH" != amd64 ]; then
+      check "ARM 不裝 Google Chrome,略過原因明列架構限制" \
+        "! command -v google-chrome && grep -q -- '^- headless-chrome:.*amd64' ~/e2e-init.log"
+    else
+      check_tool "$t"
+    fi
+  done
   # 選單沒勾 node,勾了 codegraph、playwright-cli 就要自動帶入(mise 的 Node LTS,沒有 nvm,#342)
   check_tool node
   check "Node 是 mise 裝的、沒有 ~/.nvm" "~/.local/bin/mise which node | grep -q '/.local/share/mise/installs/node/' && [ ! -e ~/.nvm ]"
@@ -781,11 +856,11 @@ scenario_ubuntu() {
   check "精簡的機器選裝腳本一支都不跑(tailscale 不在精簡裡)" \
     "chezmoi --config /tmp/lean.toml --destination /tmp/lean-home --persistent-state /tmp/lean.boltdb apply --dry-run --verbose --no-tty > /tmp/lean-dry 2>&1 && ! grep -E '^diff --git a/$TOOL_SCRIPT_RE' /tmp/lean-dry"
   check "選完整、選單不改:存完整,tools 是選單上全部" \
-    "$(render_cmd /tmp/u-none.toml --promptChoice "$(use_choice full)") > /tmp/full.toml && $(printf "$use_is" full /tmp/full.toml) && grep -qxF '$(toml_list "$LINUX_FULL")' /tmp/full.toml"
+    "$(render_cmd /tmp/u-none.toml --promptChoice "$(use_choice full)") > /tmp/full.toml && $(printf "$use_is" full /tmp/full.toml) && grep -qxF '$(toml_list "$UBUNTU_FULL")' /tmp/full.toml"
   check "完整的預設組合有 node,精簡沒有" "grep -q '\"node\"' /tmp/full.toml && ! grep -q '\"node\"' /tmp/lean.toml"
   check "完整的預設組合有 cloudflared、tailscale、btop,精簡沒有" \
     "for t in cloudflared tailscale btop; do grep -q \"\\\"\$t\\\"\" /tmp/full.toml && ! grep -q \"\\\"\$t\\\"\" /tmp/lean.toml || exit 1; done"
-  local full_no_ttyd=${LINUX_FULL/\/ttyd\///}
+  local full_no_ttyd=${UBUNTU_FULL/\/ttyd\///}
   check "選完整後取消 ttyd:存自訂加 tools 清單" \
     "$(render_cmd /tmp/u-none.toml --promptChoice "$(use_choice full)" --promptMultichoice "$(menu_choice "$full_no_ttyd")") > /tmp/full-ttyd.toml && $(printf "$use_is" custom /tmp/full-ttyd.toml) && grep -qxF '$(toml_list "$full_no_ttyd")' /tmp/full-ttyd.toml"
   check "選精簡後多勾 gh:存自訂" \
@@ -821,14 +896,14 @@ scenario_ubuntu() {
     "cp /tmp/lean.toml /tmp/lean-prompt.toml && chezmoi --config /tmp/lean-prompt.toml init --prompt --no-tty --promptDefaults </dev/null && $(printf "$use_is" minimal /tmp/lean-prompt.toml) && grep -qxF '$LEAN_TOML' /tmp/lean-prompt.toml"
   # 精簡沒問過憑證,改成完整就要問(給 SECRET_FLAGS)
   check "存精簡的機器在 tools 改選完整:選單預設帶完整的組合" \
-    "cp /tmp/lean.toml /tmp/lean-full.toml && chezmoi --config /tmp/lean-full.toml init --prompt --no-tty --promptDefaults $(printf '%q ' "${SECRET_FLAGS[@]}")--promptChoice $(printf '%q' "$(use_choice full)") </dev/null && $(printf "$use_is" full /tmp/lean-full.toml) && grep -qxF '$(toml_list "$LINUX_FULL")' /tmp/lean-full.toml"
+    "cp /tmp/lean.toml /tmp/lean-full.toml && chezmoi --config /tmp/lean-full.toml init --prompt --no-tty --promptDefaults $(printf '%q ' "${SECRET_FLAGS[@]}")--promptChoice $(printf '%q' "$(use_choice full)") </dev/null && $(printf "$use_is" full /tmp/lean-full.toml) && grep -qxF '$(toml_list "$UBUNTU_FULL")' /tmp/lean-full.toml"
   check "只有 tools(有 toolsSchema)、沒有用途的舊 config:init 不問、存自訂、tools 不變" \
     "sed '/^    machineUse = /d' $cfg > /tmp/no-use.toml && ! grep -q machineUse /tmp/no-use.toml && chezmoi --config /tmp/no-use.toml init --no-tty </dev/null && $(printf "$use_is" custom /tmp/no-use.toml) && [ \"\$(grep '^    tools = ' /tmp/no-use.toml)\" = \"\$(grep '^    tools = ' $cfg)\" ]"
   # #222 以前 machineUse 存中文:init(不帶 --prompt)換成代號,勾選不變
   check "存「精簡」的舊 config:init 後存 minimal、tools 是精簡那九項" \
     "sed 's/^    machineUse = .*/    machineUse = \"精簡\"/' /tmp/lean.toml > /tmp/legacy-lean.toml && chezmoi --config /tmp/legacy-lean.toml init --no-tty </dev/null && $(printf "$use_is" minimal /tmp/legacy-lean.toml) && grep -qxF '$LEAN_TOML' /tmp/legacy-lean.toml"
   check "存「完整」的舊 config:init 後存 full、tools 是選單上全部" \
-    "sed 's/^    machineUse = .*/    machineUse = \"完整\"/' /tmp/full.toml > /tmp/legacy-full.toml && chezmoi --config /tmp/legacy-full.toml init --no-tty </dev/null && $(printf "$use_is" full /tmp/legacy-full.toml) && grep -qxF '$(toml_list "$LINUX_FULL")' /tmp/legacy-full.toml"
+    "sed 's/^    machineUse = .*/    machineUse = \"完整\"/' /tmp/full.toml > /tmp/legacy-full.toml && chezmoi --config /tmp/legacy-full.toml init --no-tty </dev/null && $(printf "$use_is" full /tmp/legacy-full.toml) && grep -qxF '$(toml_list "$UBUNTU_FULL")' /tmp/legacy-full.toml"
   check "存「自訂」的舊 config:init 後存 custom、tools 不變" \
     "sed 's/^    machineUse = .*/    machineUse = \"自訂\"/' $cfg > /tmp/legacy-custom.toml && chezmoi --config /tmp/legacy-custom.toml init --no-tty </dev/null && $(printf "$use_is" custom /tmp/legacy-custom.toml) && [ \"\$(grep '^    tools = ' /tmp/legacy-custom.toml)\" = \"\$(grep '^    tools = ' $cfg)\" ]"
 
@@ -901,7 +976,7 @@ scenario_ubuntu() {
     check "$ov 的選單列 playwright-cli、沒有標註,勾了照存" \
       "! grep -qE '（(裝不了|不建議)：' <<<$(printf '%q' "$label") && chezmoi --config /tmp/fresh-env.toml execute-template --init --no-tty --override-data '$ov' $(printf '%q ' "${INIT_FLAGS[@]}") --promptMultichoice $(printf '%q' "$label") < $tmpl/.chezmoi.toml.tmpl | grep -qxF '$(toml_list playwright-cli)'"
   done
-  check "(對照)非 WSL 的 amd64 選單除了只裝在 Windows 主機的 windows-mcp,沒有任何標註" "! grep -v '^windows-mcp ' <<<$(printf '%q' "$(menu_labels)") | grep -qE '（(裝不了|不建議)：'"
+  check "(對照)非 WSL 的 amd64 選單除了只裝在 Windows 主機的 windows-mcp,沒有任何標註" "! grep -v '^windows-mcp ' <<<$(printf '%q' "$(menu_labels '{"chezmoi":{"arch":"amd64"}}')") | grep -qE '（(裝不了|不建議)：'"
   label=$(menu_choice tailscale "$wsl")
   check "WSL 的選單 tailscale 標不建議,勾了照存" \
     "grep -q '（不建議：網路借 Windows' <<<$(printf '%q' "$label") && chezmoi --config /tmp/fresh-env.toml execute-template --init --no-tty --override-data '$wsl' $(printf '%q ' "${INIT_FLAGS[@]}") --promptMultichoice $(printf '%q' "$label") < $tmpl/.chezmoi.toml.tmpl | grep -qxF '$(toml_list tailscale)'"
@@ -919,7 +994,7 @@ scenario_ubuntu() {
   check "WSL 勾了 headless-chrome:略過腳本只記它與原因、彙整腳本(有 root 也)渲染出來,語法對" \
     "chezmoi execute-template --override-data '$wsl_hc' < $scripts/run_onchange_after_record-env-skipped.sh.tmpl > /tmp/rec.sh && sh -n /tmp/rec.sh && [ \"\$(grep -c '^skip_env ' /tmp/rec.sh)\" = 1 ] && grep -q \"^skip_env 'headless-chrome' '.*WSL\" /tmp/rec.sh && chezmoi execute-template --override-data '$wsl_hc' < $scripts/run_after_zz-root-skipped-summary.sh.tmpl > /tmp/sum.sh && sh -n /tmp/sum.sh && grep -q 這台裝不了 /tmp/sum.sh"
   check "(對照)沒有裝不了的勾選:略過腳本渲染成空的;彙整腳本每台都有(任何機器都可能裝失敗,ADR 0006),語法對" \
-    "[ -z \"\$(chezmoi execute-template --override-data '{\"tools\":[\"headless-chrome\"]}' < $scripts/run_onchange_after_record-env-skipped.sh.tmpl | tr -d '[:space:]')\" ] && chezmoi execute-template --override-data '{\"tools\":[\"headless-chrome\"]}' < $scripts/run_after_zz-root-skipped-summary.sh.tmpl > /tmp/sum0.sh && sh -n /tmp/sum0.sh && grep -q 這次裝失敗 /tmp/sum0.sh"
+    "[ -z \"\$(chezmoi execute-template --override-data '{\"tools\":[\"headless-chrome\"],\"chezmoi\":{\"arch\":\"amd64\"}}' < $scripts/run_onchange_after_record-env-skipped.sh.tmpl | tr -d '[:space:]')\" ] && chezmoi execute-template --override-data '{\"tools\":[\"headless-chrome\"]}' < $scripts/run_after_zz-root-skipped-summary.sh.tmpl > /tmp/sum0.sh && sh -n /tmp/sum0.sh && grep -q 這次裝失敗 /tmp/sum0.sh"
   # 真的 apply 一次(#272):WSL 勾一個裝不了的 headless-chrome,apply 照樣 exit 0,最後列出略過與原因。
   # 用另一份 config、目的地、狀態檔,不動這台主要的那份;腳本照樣在這台跑(彙整檔在真的 $HOME)。
   # 只勾 headless-chrome:其他選裝腳本都不跑,套件腳本的基底前面已經裝好、不用連網。
@@ -1184,8 +1259,9 @@ scenario_ubuntu() {
 setup_termux() {
   CTR_USER=system
   CTR_HOME=/data/data/com.termux/files/home
-  docker build -q -t "$IMAGE" - >/dev/null <<'DOCKERFILE' || { red "✗ 建映像失敗"; exit 1; }
-FROM termux/termux-docker:x86_64
+  docker build -q --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$IMAGE" - >/dev/null <<'DOCKERFILE' || { red "✗ 建映像失敗"; exit 1; }
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
 ENV SSL_CERT_FILE=/data/data/com.termux/files/usr/etc/tls/cert.pem
 RUN /entrypoint.sh bash -lc true
 DOCKERFILE
@@ -1700,15 +1776,21 @@ scenario_noroot() {
 # ===============================================================
 # 主流程
 # ===============================================================
+# 讓單元測試 source 函式,不建映像、不碰家目錄。
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
+
 case "$TARGET" in
   ubuntu|termux|noroot) ;;
   *) red "用法:$0 [ubuntu|termux|noroot]"; exit 2 ;;
 esac
 
+prepare_target || exit $?
 trap cleanup EXIT
 bold "== e2e:$TARGET(容器 $CTR)"
 "setup_$TARGET"
 "scenario_$TARGET"
+check "chezmoi 實際渲染架構與映像相符($TARGET_ARCH)" \
+  "[ \"\$(chezmoi execute-template '{{ .chezmoi.arch }}')\" = '$TARGET_ARCH' ]"
 
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then
