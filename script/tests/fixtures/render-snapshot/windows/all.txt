@@ -196,10 +196,10 @@ function Invoke-DeviceEntryCompiler($OutputPath) {
     Add-Type -TypeDefinition $script:DeviceEntryCode -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll') -OutputAssembly $OutputPath -OutputType ConsoleApplication
     if (-not (Test-Path -LiteralPath $OutputPath -PathType Leaf)) { throw 'Native compiler produced no executable' }
 }
-function Test-DeviceEntryHelp($Executable) {
+function Invoke-DeviceEntryProbe($Executable, $Argument) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $Executable
-    $start.Arguments = '--help'
+    $start.Arguments = $Argument
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
@@ -215,11 +215,12 @@ function Test-DeviceEntryHelp($Executable) {
         if (-not $process.WaitForExit(60000)) {
             $process.Kill()
             $null = $process.WaitForExit(10000)
-            throw 'Staged native --help timed out; no backend was requested'
+            throw 'Native prerequisite probe timed out; no backend was requested'
         }
         $text = $output.GetAwaiter().GetResult()
         $null = $errorOutput.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0 -or -not $text) { throw 'Staged native --help failed; old version preserved' }
+        if ($process.ExitCode -ne 0 -or -not $text) { throw ('Native prerequisite probe failed: exit=' + $process.ExitCode) }
+        return $text
     } finally { $process.Dispose() }
 }
 function Publish-DeviceEntryFile($Source, $Target) {
@@ -337,8 +338,8 @@ function Install-DeviceEntry {
         if ($entry -cnotin @('remote-access','device-access')) { throw 'Unsupported native entry' }
         $null = Resolve-DeviceEntryPath (Join-Path $sourcePath "skills\$entry\scripts\$entry") 'Leaf'
     }
-    $uvIdentity = @(& $uvPath --version)
-    if ($LASTEXITCODE -ne 0 -or ($uvIdentity -join '') -notmatch '^uv ') { throw 'UV prerequisite did not identify as uv' }
+    $uvIdentity = Invoke-DeviceEntryProbe $uvPath '--version'
+    if ($uvIdentity -notmatch '^uv ') { throw ('UV identity mismatch: ' + $uvIdentity) }
     if (-not $script:DeviceEntryCode) { throw 'Missing fixed repository CSharp source' }
     $codeHash = Get-DeviceEntryTextHash $script:DeviceEntryCode
     $request = [ordered]@{code=$codeHash; uv=$uvPath; source=$sourcePath; requirements=(Get-DeviceEntryHash $requirements); entries=$Entries}
@@ -378,7 +379,7 @@ function Install-DeviceEntry {
             $data = [ordered]@{version=1; uv=$uvPath; source=$sourcePath; entry=$entry; requirements_sha256=$request.requirements}
             $json = Join-Path $stage ($entry + '.json')
             Write-DeviceEntryJson $json $data
-            Test-DeviceEntryHelp $exe
+            $null = Invoke-DeviceEntryProbe $exe '--help'
             $files[$entry + '.exe'] = Get-DeviceEntryHash $exe
             $files[$entry + '.json'] = Get-DeviceEntryHash $json
         }
