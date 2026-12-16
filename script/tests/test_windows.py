@@ -8,6 +8,7 @@ Windows 白名單多一個檔案時:改 home/.chezmoiignore 的 Windows 段,再�
 import base64
 import json
 import os
+import json
 import tomllib
 import re
 import shutil
@@ -997,15 +998,33 @@ class WindowsDeployTest(unittest.TestCase):
                 self.assertEqual(re.findall(r"SetEnvironmentVariable\('(\w+)', '((?:[^']|'')*)', 'User'\)", out), want)
                 if not want: self.assertEqual(out.strip(), "")
 
+    def module_guards(self, codes):
+        # 由真 PowerShell AST 區分 ParamBlock 與 statements；沒有 runtime 就失敗，不假稱實跑。
+        pwsh = os.environ.get("POWERSHELL_TEST_EXE") or shutil.which("pwsh") or shutil.which("powershell")
+        self.assertTrue(pwsh, "AST guard requires PowerShell; set POWERSHELL_TEST_EXE to a verified executable")
+        process = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File",
+                                  str(ROOT / "script/tests/ps1_module_guard.ps1")],
+                                 input=json.dumps(codes), text=True, encoding="utf-8", capture_output=True, timeout=30)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        return json.loads(process.stdout)
+
+    def test_module_guard_ast_param_and_no_param_positive_negative(self):
+        guard = "$env:PSModulePath = 'fixture'"
+        cases = [guard, "# comment\n" + guard, "param([string]$Name)\n" + guard,
+                 "param([scriptblock]$Read = { 'data' })\n" + guard,
+                 "param([string]$Name)\nWrite-Output 'bad'\n" + guard,
+                 "Write-Output 'bad'\n" + guard, "param(\n" + guard,
+                 "begin { Write-Output 'bad' } end { " + guard + " }"]
+        self.assertEqual(self.module_guards(cases), [True, True, True, True, False, False, False, False])
+
     def test_windows_ps1_scripts_drop_pwsh7_module_paths_first(self):
-        # chezmoi 從 pwsh 7 跑時,5.1 繼承 pwsh 7 的 PSModulePath,Get-FileHash、Expand-Archive 載不到(#345,
-        # Windows runner 實測)。每支 .ps1 第一行可執行的程式就要把它們拿掉
-        for path in sorted(SCRIPTS.glob("*.ps1.tmpl")):
-            with self.subTest(path=path.name):
-                out = self.render(path, sorted(WINDOWS_FULL) + ["code-server", "zsh"])
-                code = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
-                if not code: continue  # 渲染成空的(set-mcp-env 沒帶 key)chezmoi 不跑
-                self.assertIn("$env:PSModulePath", code[0])
+        # param 是宣告，不是 executable statement；首個 statement 仍須清理 pwsh7 module paths。
+        paths = sorted(SCRIPTS.glob("*.ps1.tmpl"))
+        rendered = [self.render(path, sorted(WINDOWS_FULL) + ["code-server", "zsh"]) for path in paths]
+        outcomes = self.module_guards(rendered)
+        self.assertEqual(len(outcomes), len(paths))
+        for path, valid in zip(paths, outcomes):
+            with self.subTest(path=path.name): self.assertTrue(valid)
 
     def test_windows_creates_empty_gitconfig_only_when_missing(self):
         # Windows 部署 ~/.config/git/config 但不部署 .gitconfig(#412):沒有 ~/.gitconfig 時 git config --global
