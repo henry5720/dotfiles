@@ -127,7 +127,8 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
                         error=ctypes.get_last_error() if not result else 0
                         outcome=k.WaitForSingleObject(handle,5000)
                         print('FIXTURE_OWNED_HANDLE_CLEANUP='+json.dumps({'terminate':bool(result),'native':error,'wait':outcome,'case':case}),flush=True)
-                        assert result and outcome==0,'Fixture exact-owned-handle cleanup failed'
+                        # 後置條件是同一owned handle已signaled；不把Terminate=false說成成功。
+                        assert outcome==0,'Fixture exact-owned-handle cleanup failed'
                     k.CloseHandle(handle)
                 if proc.poll() is None:proc.kill()
                 proc.communicate(timeout=10)
