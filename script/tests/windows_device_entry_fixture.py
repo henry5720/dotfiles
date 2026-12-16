@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -21,8 +22,9 @@ def is_connected(stdout):
     return bool(re.search(r"(?m)^\s*✓\s+windows-mcp\s+connected\s*$", plain))
 
 
-def run(argv, env, cwd, *, timeout=80, stdin=None, check=True, log=True):
-    proc = JOB.popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE,
+def run(argv, env, cwd, *, timeout=80, stdin=None, check=True, log=True, creationflags=0):
+    started = time.monotonic()
+    proc = JOB.popen(argv, env=env, cwd=cwd, creationflags=creationflags, stdin=subprocess.PIPE,
                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
         stdout, stderr = proc.communicate(stdin, timeout=timeout)
@@ -30,7 +32,8 @@ def run(argv, env, cwd, *, timeout=80, stdin=None, check=True, log=True):
         if proc.poll() is None:
             JOB.terminate()
             proc.wait(timeout=15)
-    result = {"argv": argv, "exit": proc.returncode, "stdout": stdout, "stderr": stderr}
+    result = {"argv": argv, "exit": proc.returncode, "stdout": stdout, "stderr": stderr,
+              "elapsed_seconds": round(time.monotonic() - started, 3)}
     print(json.dumps(result if log else {"argv": argv, "exit": proc.returncode}, ensure_ascii=False), flush=True)
     if check and proc.returncode:
         raise RuntimeError(f"command exit={proc.returncode}")
@@ -152,10 +155,11 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         assert args.uv.is_file()
         cmd = str(Path(env["SYSTEMROOT"]) / "System32/cmd.exe")
         run([cmd, "/d", "/c", "chcp"], env, cwd)
+        run([cmd, "/d", "/c", "chcp"], env, cwd, creationflags=0x08000000)
         path_probe = bin_dir / "native-path-probe.cmd"
         path_probe.write_text('@echo off\nif exist "' + str(args.uv) + '" (exit /b 0) else (exit /b 127)\n',
                               encoding="utf-8", newline="\r\n")
-        cmd_signal = run([cmd, "/d", "/c", path_probe.name], env, bin_dir, check=False)
+        cmd_signal = run([cmd, "/d", "/c", path_probe.name], env, bin_dir, check=False, creationflags=0x08000000)
         print("CMD_PATH_SIGNAL=" + json.dumps({"python_exists": True, "batch_encoding": "utf-8",
                                                "exit": cmd_signal["exit"]}), flush=True)
         # 用既有 WinPS5.1 編譯固定 repo source，路徑只進 manifest data，不拼程式碼。
@@ -167,6 +171,17 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         assert launcher.is_file()
         # 與 harness bootstrap 不同的空 cache，讓真 launcher 自己重建 source requirements。
         env["UV_CACHE_DIR"] = str(root / "launcher cold cache")
+        # 先量冷啟動CLI，不讓MCP client的request timeout掩蓋stdio／依賴／argv問題。
+        expected_entries = ["remote-access"]
+        if (source / "skills/device-access/scripts/device-access").is_file():
+            expected_entries.append("device-access")
+        else:
+            print("NOT_TESTED=device-access; absent from this fixed A candidate", flush=True)
+        for name in expected_entries:
+            exe = bin_dir / (name + ".exe")
+            assert exe.is_file(), "Required compatibility launcher missing: " + name
+            check_real_cli(run, exe, services_file, env, cwd)
+            check_launcher(JOB, run, exe, source, env, cwd)
         result = probe(JOB, run, args.opencode, env, cwd, root, "raw-native-exe")
         if result["exit"] or not is_connected(result["stdout"]):
             raise RuntimeError("Native exe did not complete MCP connection; no deployment")
@@ -178,16 +193,6 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         assert starts and all(r["argv"] == ["serve", "--transport", "stdio"] for r in starts), rows
         assert all(r["pid"] in exits for r in starts), "Backend did not close normally"
         print("GREEN=OPENCODE_INITIALIZE_TOOLS_LIST_EXIT; prototype only, not deployment")
-        expected_entries = ["remote-access"]
-        if (source / "skills/device-access/scripts/device-access").is_file():
-            expected_entries.append("device-access")
-        else:
-            print("NOT_TESTED=device-access; absent from this fixed A candidate", flush=True)
-        for name in expected_entries:
-            exe = bin_dir / (name + ".exe")
-            assert exe.is_file(), "Required compatibility launcher missing: " + name
-            check_real_cli(run, exe, services_file, env, cwd)
-            check_launcher(JOB, run, exe, source, env, cwd)
     finally:
         JOB.close()
 

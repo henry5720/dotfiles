@@ -32,7 +32,7 @@ else:
     try:
         entry.write_text(fake, encoding='utf-8')
         for code in (0, 37):
-            result = run([str(exe), *args], {**test_env, 'ENTRY_FIXTURE_EXIT': str(code)}, cwd, check=False)
+            result = run([str(exe), *args], {**test_env, 'ENTRY_FIXTURE_EXIT': str(code)}, cwd, check=False, creationflags=0x08000000)
             assert result['exit'] == code, result
             data = json.loads(result['stdout'])  # 只有一份 JSON，bootstrap stdout 雜訊會直接失敗。
             assert data['argv'] == args, data
@@ -43,7 +43,7 @@ else:
         # 一個 sibling control 不屬於 launcher 的內層 job，取消不能誤殺它。
         control = job.popen([os.sys.executable, '-c', 'import time; time.sleep(120)'], env=test_env,
                             cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        proc = job.popen([str(exe), '--fixture-cancel'], env=test_env, cwd=cwd, stdin=subprocess.PIPE,
+        proc = job.popen([str(exe), '--fixture-cancel'], env=test_env, cwd=cwd, creationflags=0x08000000, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
         handles = []
         try:
@@ -76,6 +76,6 @@ def check_real_cli(run, exe, services, env, cwd):
     # 刻意 legacy codec；真 source 自己決定 UTF-8，不能以測試 PYTHONUTF8=1 遮罩。
     legacy = {**env, 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'}
     for args in (['--help'], ['config', 'check', '--file', str(services)]):
-        result = run([str(exe), *args], legacy, cwd)
+        result = run([str(exe), *args], legacy, cwd, creationflags=0x08000000)
         assert result['stdout'] or result['stderr'], 'CLI unexpectedly empty'
     print('GREEN=REAL_SOURCE_CLI_WITH_LEGACY_PARENT_CODEC', flush=True)

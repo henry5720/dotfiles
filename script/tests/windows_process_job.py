@@ -46,7 +46,8 @@ class WindowsProcessJob:
             raise error
 
     def popen(self, argv, **kwargs):
-        proc = subprocess.Popen(argv, creationflags=0x4, **kwargs)  # CREATE_SUSPENDED
+        flags = kwargs.pop("creationflags", 0) | 0x4  # CREATE_SUSPENDED
+        proc = subprocess.Popen(argv, creationflags=flags, **kwargs)
         try:
             if not self.k.AssignProcessToJobObject(self.handle, w.HANDLE(int(proc._handle))):
                 raise ctypes.WinError(ctypes.get_last_error())
