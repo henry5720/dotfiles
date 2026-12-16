@@ -20,6 +20,9 @@ foreach($case in @('red','candidate')) {
     $code=if($case -eq 'red'){$old}else{$current}
     if(($code.Split(@($point),[StringSplitOptions]::None)).Count -ne 2){throw 'Snapshot insertion point not unique'}
     $script:DeviceEntryCode=$code.Replace($point,($barrier+"`n"+$point))
+    $catchPoint='            // 不把可能含使用者參數的 exception message 印進協定 stdout。'
+    if(($code.Split(@($catchPoint),[StringSplitOptions]::None)).Count -ne 2){throw 'Diagnostic insertion not unique'}
+    $script:DeviceEntryCode=$script:DeviceEntryCode.Replace($catchPoint, '            Console.Error.WriteLine("REGRESSION_DIAGNOSTIC=" + error.ToString());')
     $dir=Join-Path $Root ('lifecycle-'+$case)
     New-Item -ItemType Directory -Path $dir|Out-Null
     Invoke-DeviceEntryCompiler (Join-Path $dir 'remote-access.exe')
