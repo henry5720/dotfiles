@@ -21,7 +21,7 @@ git 身分不問（Windows 不部署 `.gitconfig`），home repo 的位置照問
 | `home/private_dot_pi/private_agent/private_models.json.tmpl`、`modify_settings.json`（勾了 pi 才部署） | `%USERPROFILE%\.pi\agent\` | 跟 Linux 同一份：`models.json` 是 codex-lb provider；`settings.json` 只釘預設 provider、模型、思考強度、packages，pi 自己寫的照留 |
 | `home/dot_claude/modify_settings.json.tmpl`（勾了 claude 才部署） | `%USERPROFILE%\.claude\settings.json` | 跟 Linux 同一份釘的值：官方 chrome-devtools plugin 關掉、`attribution.commit`；hook、statusLine、其他 plugin 開關等 Claude 與其他工具寫的設定原樣保留，兩個值都對時一個 byte 都不動 |
 | `home/dot_codex/modify_private_config.toml.tmpl`（勾了 codex 才部署） | `%USERPROFILE%\.codex\config.toml` | 跟 Linux 同一份釘的值：provider、`approvals_reviewer`、`developer_instructions` 裡的 commit 指引（model、`approval_policy`、`sandbox_mode` 用 Codex 預設，TUI 寫回的值每次 apply 丟掉）；Codex 自己寫的（信任專案、hook、提示計數器）與 skillshare 寫的 `[mcp_servers.*]` 原樣保留。`personal.config.toml`、`codex-gcp.config.toml` 不部署（`codex-personal`、`codex-gcp` 只有 Linux） |
-| `home/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/modify_settings.json` | `%LOCALAPPDATA%\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json`（Store 版 Windows Terminal） | 只改兩個值：預設設定檔是 pwsh 7、預設字型是 Hack Nerd Font；其餘照 Terminal 自己寫的保留，兩個值都對時一個 byte 都不動 |
+| `home/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/modify_settings.json` | `%LOCALAPPDATA%\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json`（Store 版 Windows Terminal） | 只管 Core 預設設定檔與 Hack Nerd Font；有效的既有 Core default 優先保留，不能由 metadata 保證版本 7；其餘設定保留，兩個值不需變更時一個 byte 都不動 |
 | `home/private_dot_wakatime.cfg.tmpl`（勾了 wakatime、填了 API key 才部署） | `%USERPROFILE%\.wakatime.cfg` | WakaTime 的 API key，跟 Linux 同一份；兩個 plugin 都讀這裡 |
 | `home/AppData/Roaming/skillshare/modify_config.yaml`（勾了 agent-config 才部署） | `%AppData%\skillshare\config.yaml` | skillshare 的設定：只釘 `targets`、`extras` 兩段（照勾的 client 產生，跟 Linux 同一份樣板，路徑換成 Windows 的），其餘照 skillshare 寫的保留 |
 
@@ -48,7 +48,18 @@ chezmoi 不碰 `$PROFILE`（`Microsoft.PowerShell_profile.ps1`），機器專屬
 PowerShell 只從 `[Environment]::GetFolderPath('MyDocuments')` 讀 profile，Documents 在 OneDrive 裡時讀不到
 chezmoi 部署的這兩份，見[Documents 移出 OneDrive](#documents-移出-onedrive)。
 
-Terminal 的 `settings.json` 兩個值有一個不對時，那次 apply 會經過 `toPrettyJson` 整份重寫：Terminal 原本的
+基底會安裝 PowerShell 7，但 Terminal 的 profile metadata 不能保證它啟動的版本。selector 只接受 `source` 精確為 `Windows.Terminal.PowershellCore` 且 GUID 有效的候選；比較忽略 GUID 大小寫與有無大括號，先去重，不用名稱、`hidden` 或清單順序猜版本。
+
+| `defaultProfile` 的狀況 | 怎麼選 |
+|---|---|
+| 仍指向有效的 Core 候選 | 保留原字串，大小寫與括號都不改 |
+| 不再有效，但 Terminal preferred profile 實際在候選內 | 選 preferred；不憑空新增 profile |
+| 沒有 preferred，只有一個唯一候選 GUID | 選該候選 |
+| 沒有候選，或多個候選但沒有 preferred | 保留原 default，不猜；必要的字型修正照做 |
+
+這修正了原文件「預設一定是 pwsh 7」比實作更強的描述（[issue #474](https://github.com/henry5720/dotfiles/issues/474)），不是新增強制版本政策。
+
+Terminal 的 `settings.json` 兩個值有一個需要修正時，那次 apply 會經過 `toPrettyJson` 整份重寫：Terminal 原本的
 `//` 註解會消失、key 照字母重排。之後兩個值都對就不再動它。所以第一次 `chezmoi diff` 看到整檔重排是預期的，不是壞掉。
 
 ## 裝了什麼、怎麼用
@@ -59,7 +70,7 @@ CLI 用 mise 裝、app 用 winget 裝（跟 Linux 寫在同一張選裝工具表
 | 工具 | 怎麼裝 | 什麼時候裝 | 常用 |
 |---|---|---|---|
 | chezmoi | winget（Runbook 手動） | 裝機時 | `chezmoi update` 拿 repo 最新的設定；`chezmoi diff` 沒有輸出就是跟 repo 一致 |
-| pwsh（PowerShell 7） | winget | 每台 | 主力 shell，Windows Terminal 預設開它；`powershell`（5.1）讀同一份 profile，用起來一樣 |
+| pwsh（PowerShell 7） | winget | 每台 | 主力 shell；Terminal 優先保留有效 Core default，不查版本。`powershell`（5.1）讀同一份 profile，用起來一樣 |
 | Windows Terminal | winget（Win11 內建就跳過） | 每台 | |
 | mise | winget | 每台 | `mise ls` 看裝了什麼；`mise install` 補裝失敗的 |
 | zoxide | mise | 每台 | 跳常去的目錄：`z <目錄名片段>`。等於 Linux 上 zsh 外掛的跳目錄，Windows 的 shell 一定是 PowerShell，不用勾 |
