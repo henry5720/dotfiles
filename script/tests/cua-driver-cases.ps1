@@ -1,6 +1,7 @@
 ﻿# 測試只跑暫存 fixture；外部 I/O 用假函式，不下載、不啟動 Driver。
 param([string]$Rendered, [string]$Case, [string]$Root)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $TestHome = Join-Path $Root 'home'
 $env:LOCALAPPDATA = Join-Path $Root 'local'
 New-Item -ItemType Directory -Force $TestHome, $env:LOCALAPPDATA | Out-Null

@@ -26,8 +26,8 @@ class CuaDriverTest(unittest.TestCase):
         return subprocess.run([
             'chezmoi', '--no-tty', '--source', str(ROOT), '--config', str(self.root / 'none.toml'),
             '--persistent-state', str(self.root / 'state.boltdb'), '--override-data', json.dumps(data),
-            'execute-template', template if template is not None else SCRIPT.read_text()],
-            stdin=subprocess.DEVNULL, text=True, capture_output=True, check=True).stdout
+            'execute-template', template if template is not None else SCRIPT.read_text(encoding='utf-8')],
+            stdin=subprocess.DEVNULL, text=True, encoding='utf-8', capture_output=True, check=True).stdout
 
     def test_only_selected_windows_renders(self):
         self.assertEqual(self.render(tools=[]).strip(), '')
@@ -54,7 +54,7 @@ class CuaDriverTest(unittest.TestCase):
         self.assertNotIn('Install-CuaDriverRelease -root', self.render(arch='386'))
 
     def test_artifact_gate_pins_match_installation_table(self):
-        gate = (ROOT / '.github/workflows/cua-driver.yml').read_text()
+        gate = (ROOT / '.github/workflows/cua-driver.yml').read_text(encoding='utf-8')
         table = json.loads(self.render(template='{{ .toolTable.tools | toJson }}'))['cua-driver']['release']
         self.assertIn("$version = '" + table['version'] + "'", gate)
         for asset in table['assets'].values():
@@ -72,7 +72,7 @@ class CuaDriverTest(unittest.TestCase):
                     POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                     '-File', str(ROOT / 'script/tests/cua-driver-cases.ps1'),
                     '-Rendered', str(rendered), '-Case', case, '-Root', str(self.root / case)],
-                    text=True, capture_output=True, timeout=30)
+                    text=True, encoding='utf-8', capture_output=True, timeout=30)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertIn('PASS ' + case, run.stdout)
 
