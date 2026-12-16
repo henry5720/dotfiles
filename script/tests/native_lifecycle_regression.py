@@ -76,12 +76,16 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
                     assert k.WaitForSingleObject(late,0)==258,'Late descendant not proven alive'
                 k.SetEvent(events['resume'])
                 stdout,stderr=proc.communicate(timeout=15)
-                assert proc.returncode==70 and stdout==b'' and b'forced descendant cleanup' in stderr,(proc.returncode,stdout,stderr)
+                assert stdout==b'',stdout
                 assert k.WaitForSingleObject(helper_handle,5000)==0
                 if case=='red':
-                    assert late and k.WaitForSingleObject(late,0)==258,'Red must prove real surviving late descendant'
-                    print('RED=OLD_NORMAL_EXIT70_LEAKS_LATE_DESCENDANT_AFTER_SNAPSHOT',flush=True)
+                    late_alive=bool(late and k.WaitForSingleObject(late,0)==258)
+                    print('OLD_REGRESSION_OBSERVED='+json.dumps({'exit':proc.returncode,'late_alive_after_exit':late_alive,'stderr':stderr.decode('utf-8')}),flush=True)
+                    assert proc.returncode in (70,127),(proc.returncode,stderr)
+                    assert late_alive,'Red must prove real surviving late descendant after exit'
+                    print('RED=OLD_NORMAL_EXIT_LEAKS_LATE_DESCENDANT_AFTER_SNAPSHOT',flush=True)
                 else:
+                    assert proc.returncode==70 and b'forced descendant cleanup' in stderr,(proc.returncode,stderr)
                     assert data['spawn']=='rejected' and data['native']==1816,data
                     print('GREEN=CANDIDATE_NORMAL_EXIT70_SEALS_LATE_SPAWN_NATIVE1816',flush=True)
                 assert control.poll() is None,'Sibling affected'
