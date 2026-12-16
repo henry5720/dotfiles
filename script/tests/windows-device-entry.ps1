@@ -50,6 +50,11 @@ $env:UV_PYTHON_DOWNLOADS = 'never'
 $req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'
 if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source requirements; do not use the old base SHA' }
 $gitExe = @(Get-Command git.exe -CommandType Application -ErrorAction Stop)[0].Source
+if ($LifecycleRegressionOnly) {
+    $old = Join-Path $root 'lifecycle-old-fixed.cs'
+    Invoke-WebRequest 'https://raw.githubusercontent.com/henry5720/dotfiles/9208f5c345d3b50dd0d7276542f9b4f067557af6/home/.chezmoitemplates/windows-device-launcher.cs' -OutFile $old
+    if ((Get-FileHash $old -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'af2efcc097fa94748331a3df621b4cd448d1ee719b24a9f88ff391e1d0682603') { throw 'Fixed regression source digest mismatch' }
+}
 $phaseArgs = @()
 if ($CompilerMatrixOnly) { $phaseArgs += '--compiler-matrix-only' }
 if ($JobLimitPrototypeOnly) { $phaseArgs += '--job-limit-prototype-only' }
