@@ -1,0 +1,21 @@
+{{- /* 原生 Windows .cmd 候選：呼叫端先解析並驗證 source 與 uv.exe，再傳入絕對路徑。
+       只轉交同一份 Python entry 與 source requirements，不在 dotfiles 複製 dependency pins。
+       此 helper 尚未接到部署：必須先通過真 OpenCode 的 native fixture；文字渲染不代表可 spawn。 */ -}}
+{{- if not (has .entry (list "remote-access" "device-access")) -}}
+{{- fail "不支援的 Windows 裝置入口" -}}
+{{- end -}}
+{{- range $path := list .uv .source -}}
+{{- if or (not (regexMatch `(?i)^(?:[a-z]:[\\/]|\\\\[^\\/]+[\\/])` $path)) (regexMatch `[\x00\r\n"%]` $path) -}}
+{{- fail "入口需要無 shell 插值的 Windows 絕對路徑" -}}
+{{- end -}}
+{{- end -}}
+{{- $root := trimSuffix "\\" (replace "/" "\\" .source) -}}
+{{- $entry := printf "%s\\skills\\%s\\scripts\\%s" $root .entry .entry -}}
+{{- $requirements := printf "%s\\skills\\remote-access\\scripts\\requirements-mcp.txt" $root -}}
+@echo off
+setlocal DisableDelayedExpansion
+if not exist "{{ .uv }}" (echo native entry: uv.exe missing 1>&2 & exit /b 127)
+if not exist "{{ $entry }}" (echo native entry: source missing 1>&2 & exit /b 127)
+if not exist "{{ $requirements }}" (echo native entry: source requirements missing 1>&2 & exit /b 127)
+"{{ .uv }}" run --quiet --no-project --python ">=3.11" --with-requirements "{{ $requirements }}" python -B "{{ $entry }}" %*
+exit /b %errorlevel%

@@ -1,0 +1,61 @@
+name: Windows device entry fixture
+
+on:
+  workflow_dispatch:
+    inputs:
+      dotfiles_sha:
+        description: dotfiles 完整候選 SHA（須與 dispatch ref 相同）
+        required: true
+        type: string
+      consumer_sha:
+        description: agent-config 完整候選 SHA，不接受 branch
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native-entry:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: 驗證固定 SHA 輸入
+        shell: pwsh
+        env:
+          DOTFILES_SHA: ${{ inputs.dotfiles_sha }}
+          CONSUMER_SHA: ${{ inputs.consumer_sha }}
+        run: |
+          foreach ($sha in @($env:DOTFILES_SHA, $env:CONSUMER_SHA)) {
+            if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a complete lowercase SHA' }
+          }
+          if ($env:DOTFILES_SHA -cne $env:GITHUB_SHA) { throw 'Dispatch ref must equal dotfiles SHA' }
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.dotfiles_sha }}
+          persist-credentials: false
+          path: dotfiles
+      - uses: actions/checkout@v5
+        with:
+          repository: henry5720/agent-config
+          ref: ${{ inputs.consumer_sha }}
+          persist-credentials: false
+          path: consumer
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /skills/remote-access/
+            /skills/device-access/
+            /tests/fixtures/native_mcp_server.py
+            /mcp.yaml
+      - name: 核對實際 checkout 並跑隔離 fixture
+        shell: pwsh
+        env:
+          DOTFILES_SHA: ${{ inputs.dotfiles_sha }}
+          CONSUMER_SHA: ${{ inputs.consumer_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C dotfiles rev-parse HEAD) -cne $env:DOTFILES_SHA) { throw 'Wrong dotfiles checkout' }
+          if ((git -C consumer rev-parse HEAD) -cne $env:CONSUMER_SHA) { throw 'Wrong consumer checkout' }
+          Write-Output "dotfiles=$env:DOTFILES_SHA consumer=$env:CONSUMER_SHA workflow=$env:GITHUB_SHA"
+          & ./dotfiles/script/tests/windows-device-entry.ps1 -Source (Resolve-Path consumer).Path -Dotfiles (Resolve-Path dotfiles).Path
+          if ($LASTEXITCODE -ne 0) { throw "Native fixture exit=$LASTEXITCODE" }
