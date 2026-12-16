@@ -80,6 +80,7 @@ winget: jdx.mise Microsoft.PowerShell Microsoft.WindowsTerminal
 idiomatic_version_file_enable_tools = ["node", "pnpm"]
 
 ## 渲染成空的腳本
+.chezmoiscripts/run_after_zy-device-entry.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-agent-config.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-cua-driver.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-official.ps1.tmpl

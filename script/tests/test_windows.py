@@ -61,6 +61,7 @@ WINDOWS_SCRIPTS = {
     # agent-config(#321):官方 install.ps1 裝 skillshare、init;config 釘的兩段變了就 sync
     ".chezmoiscripts/install-agent-config.ps1",
     ".chezmoiscripts/sync-skillshare.ps1",
+    ".chezmoiscripts/zy-device-entry.ps1",
     # wakatime(#324):wakatime-cli 放官方位置,有勾的 agent 裝 plugin
     ".chezmoiscripts/install-wakatime.ps1",
     # herdr(#416):登入時以一般權限起 herdr server;沒勾時渲染成空的,但仍是 managed
@@ -604,6 +605,7 @@ class WindowsDeployTest(unittest.TestCase):
         "run_onchange_after_install-wakatime.ps1.tmpl": ("install-wakatime", ["wakatime", "claude", "codex"]),
         "run_onchange_after_install-agent-config.ps1.tmpl": ("install-agent-config", ["agent-config"]),
         "run_onchange_after_sync-skillshare.ps1.tmpl": ("sync-skillshare", ["agent-config"]),
+        "run_after_zy-device-entry.ps1.tmpl": ("device-entry", ["agent-config"]),
     }
 
     @staticmethod
@@ -612,7 +614,7 @@ class WindowsDeployTest(unittest.TestCase):
                          for b in re.findall(r"\(T '([A-Za-z0-9+/=]+)'\)", out))
 
     def test_windows_scripts_calling_skip_fail_set_retry_key(self):
-        # skip_fail 要 $retry_key 才知道標記叫什麼:用到它的每支都 include ps1-retry,而且就是上面那六支
+        # skip_fail 要 $retry_key 才知道標記叫什麼：每支都 include ps1-retry，名單也要完整。
         calling = set()
         for path in sorted(SCRIPTS.glob("*.ps1.tmpl")):
             out = self.render(path, sorted(WINDOWS_FULL) + ["code-server", "zsh"])
