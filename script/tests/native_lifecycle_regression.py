@@ -53,6 +53,7 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     k.CreateEventW.argtypes=[ctypes.c_void_p,w.BOOL,w.BOOL,w.LPCWSTR];k.CreateEventW.restype=w.HANDLE
     k.SetEvent.argtypes=[w.HANDLE];k.SetEvent.restype=w.BOOL
     k.TerminateProcess.argtypes=[w.HANDLE,w.UINT];k.TerminateProcess.restype=w.BOOL
+    k.IsProcessInJob.argtypes=[w.HANDLE,w.HANDLE,ctypes.POINTER(w.BOOL)];k.IsProcessInJob.restype=w.BOOL
     entry=source/'skills/remote-access/scripts/remote-access'
     original=entry.read_bytes()
     helper=root/'late-helper.py';helper.write_text(HELPER,encoding='utf-8')
@@ -74,7 +75,13 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
             try:
                 assert k.WaitForSingleObject(events['done'],10000)==0,'Did not reach snapshot then spawn handshake'
                 data=json.loads(ids.read_text())
-                helper_handle=job.watch(data['helper']);owned.append(helper_handle)
+                helper_handle=k.OpenProcess(0x100001|0x1000,False,data['helper'])
+                if not helper_handle: raise ctypes.WinError(ctypes.get_last_error())
+                owned.append(helper_handle)
+                belongs=w.BOOL()
+                if not k.IsProcessInJob(helper_handle,job.handle,ctypes.byref(belongs)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                assert belongs.value,'Refuse non-owned helper handle'
                 late=None
                 if data['spawn']=='started':
                     late=k.OpenProcess(0x100001|0x1000,False,data['late'])
@@ -112,8 +119,15 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
                 for handle in owned:
                     if k.WaitForSingleObject(handle,0)==258:
                         # 只用先持有的確切owned process handle；不靠PID或outer-job清掉紅證據。
-                        assert k.TerminateProcess(handle,1)
-                        assert k.WaitForSingleObject(handle,5000)==0
+                        belongs=w.BOOL()
+                        if not k.IsProcessInJob(handle,job.handle,ctypes.byref(belongs)):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                        assert belongs.value,'Refuse non-owned process cleanup'
+                        result=k.TerminateProcess(handle,1)
+                        error=ctypes.get_last_error() if not result else 0
+                        outcome=k.WaitForSingleObject(handle,5000)
+                        print('FIXTURE_OWNED_HANDLE_CLEANUP='+json.dumps({'terminate':bool(result),'native':error,'wait':outcome,'case':case}),flush=True)
+                        assert result and outcome==0,'Fixture exact-owned-handle cleanup failed'
                     k.CloseHandle(handle)
                 if proc.poll() is None:proc.kill()
                 proc.communicate(timeout=10)
