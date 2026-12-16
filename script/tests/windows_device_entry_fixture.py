@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 from windows_process_job import WindowsProcessJob
 from opencode_native_lease import probe
-from native_launcher_checks import check_launcher, check_real_cli
+from native_launcher_checks import check_launcher, check_real_cli, check_gateway_bytes
 
 JOB = None
 
@@ -40,15 +40,15 @@ def run(argv, env, cwd, *, timeout=80, stdin=None, check=True, log=True, creatio
     return result
 
 
-def render(args, env, root, source, entry):
-    values = {"uv": str(args.uv), "source": str(source), "entry": entry}
-    data = " ".join(json.dumps(k) + " " + json.dumps(v) for k, v in values.items())
-    expr = '{{ includeTemplate "windows-device-launcher" (dict ' + data + ') }}'
+def render(args, env, root):
     config = root / "empty-chezmoi.toml"
     config.write_text("", encoding="utf-8")
+    template = (args.dotfiles / "home/.chezmoiscripts/run_after_zy-device-entry.ps1.tmpl").read_text(encoding="utf-8")
     return run([str(args.chezmoi), "--no-tty", "--source", str(args.dotfiles),
-                "--config", str(config), "--persistent-state", str(root / "chezmoi-state.boltdb"),
-                "execute-template", expr], env, root)["stdout"]
+                "--config", str(config), "--destination", env["USERPROFILE"],
+                "--persistent-state", str(root / "chezmoi-state.boltdb"),
+                "--override-data", json.dumps({"tools":["agent-config"]}), "execute-template"],
+               env, root, stdin=template, log=False)["stdout"]
 
 
 def main():
@@ -81,8 +81,9 @@ def main():
     config_dir = root / "opencode config 空白"
     config_dir.mkdir()
     env["OPENCODE_CONFIG_DIR"] = str(config_dir)
-    bin_dir = root / "bin 空白"
-    bin_dir.mkdir()
+    bin_dir = Path(env["LOCALAPPDATA"]) / "Programs/skillshare"
+    bin_dir.mkdir(parents=True)
+    shutil.copyfile(args.skillshare, bin_dir / "skillshare.exe")
     env["PATH"] = os.pathsep.join([str(bin_dir), str(args.uv.parent), str(Path(env["SYSTEMROOT"]) / "System32")])
     cwd = root / "unrelated cwd 雪"
     cwd.mkdir()
@@ -164,9 +165,44 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
                                                "exit": cmd_signal["exit"]}), flush=True)
         # 用既有 WinPS5.1 編譯固定 repo source，路徑只進 manifest data，不拼程式碼。
         powershell = str(Path(env["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+        production = render(args, env, root)
+        assert production.isascii()
+        production_path = root / "production-installer.ps1"
+        production_path.write_text(production, encoding="ascii")
+        parse_command = ('$errors=$null; $tokens=$null; [Management.Automation.Language.Parser]::ParseFile('
+                         '$env:NATIVE_PRODUCTION_SCRIPT,[ref]$tokens,[ref]$errors)|Out-Null; '
+                         'if($errors.Count){throw ($errors|Out-String)}')
+        run([powershell, "-NoProfile", "-NonInteractive", "-Command", parse_command],
+            {**env, "NATIVE_PRODUCTION_SCRIPT":str(production_path)}, cwd)
+        print("GREEN=PRODUCTION_TEMPLATE_ASCII_WINPS51_PARSED; resolver not executed", flush=True)
         run([powershell, "-NoProfile", "-NonInteractive", "-File",
              str(args.dotfiles / "script/tests/compile-windows-device-entry.ps1"), "-Uv", str(args.uv),
              "-SourceRoot", str(source), "-Destination", str(bin_dir), "-Entries", entry], env, cwd)
+        installer_args = [powershell, '-NoProfile', '-NonInteractive', '-File',
+                          str(args.dotfiles / 'script/tests/compile-windows-device-entry.ps1'),
+                          '-Uv', str(args.uv), '-SourceRoot', str(source), '-Destination', str(bin_dir), '-Entries', entry]
+        checks_args = [powershell, '-NoProfile', '-NonInteractive', '-File',
+                       str(args.dotfiles / 'script/tests/windows-device-installer-checks.ps1'),
+                       '-Uv', str(args.uv), '-SourceRoot', str(source), '-Entries', entry]
+        run(checks_args, env, cwd)
+        requirements = source / 'skills/remote-access/scripts/requirements-mcp.txt'
+        original_requirements = requirements.read_bytes()
+        try:
+            crashed = run([*checks_args, '-CrashPublish'], env, cwd, check=False)
+            assert crashed['exit'] == 71, crashed
+            assert (bin_dir / 'device-entry-update.json').is_file(), 'Crash did not retain recovery journal'
+            owned = json.loads((bin_dir / 'device-entry-owned.json').read_text(encoding='utf-8'))
+            for name in owned['entries']:
+                guarded = run([str(bin_dir / (name + '.exe')), '--help'], env, cwd,
+                              check=False, creationflags=0x08000000)
+                assert guarded['exit'] == 75 and guarded['stdout'] == '', guarded
+            run(installer_args, env, cwd)
+            assert not (bin_dir / 'device-entry-update.json').exists(), 'Recovery did not clear pair gate'
+            print('GREEN=CRASH_JOURNAL_PAIR_GATE_AND_NEXT_INSTALL_RECOVERY', flush=True)
+        finally:
+            requirements.write_bytes(original_requirements)
+        run(installer_args, env, cwd)
+        assert requirements.read_bytes() == original_requirements
         launcher = bin_dir / (entry + ".exe")
         assert launcher.is_file()
         # 與 harness bootstrap 不同的空 cache，讓真 launcher 自己重建 source requirements。
@@ -191,6 +227,17 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         result = probe(JOB, run, args.opencode, env, cwd, root, "raw-native-exe")
         if result["exit"] or not is_connected(result["stdout"]):
             raise RuntimeError("Native exe did not complete MCP connection; no deployment")
+        if entry == 'device-access':
+            try:
+                run([str(args.opencode), 'mcp', 'add', '--global', 'windows-mcp', '--',
+                     'remote-access', 'mcp', 'windows-mcp'], env, cwd)
+                legacy = probe(JOB, run, args.opencode, env, cwd, root, 'B-legacy-alias-compatibility')
+                assert is_connected(legacy['stdout']), legacy
+                print('GREEN=B_LEGACY_ALIAS_TRUE_OPENCODE; compatibility config, not raw exporter', flush=True)
+            finally:
+                (config_dir / 'opencode.json').write_bytes(raw_config)
+        for name in expected_entries:
+            check_gateway_bytes(JOB, bin_dir / (name + '.exe'), env, cwd)
         methods = [json.loads(line)["method"] for line in Path(env["NATIVE_MCP_WIRE"]).read_text().splitlines()]
         assert "initialize" in methods and "tools/list" in methods, methods
         rows = [json.loads(line) for line in Path(env["NATIVE_MCP_LOG"]).read_text().splitlines()]
@@ -198,7 +245,7 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         exits = {r["exit"] for r in rows if "exit" in r}
         assert starts and all(r["argv"] == ["serve", "--transport", "stdio"] for r in starts), rows
         assert all(r["pid"] in exits for r in starts), "Backend did not close normally"
-        print("GREEN=OPENCODE_INITIALIZE_TOOLS_LIST_EXIT; prototype only, not deployment")
+        print("GREEN=SHARED_INSTALLER_RAW_OPENCODE_INITIALIZE_TOOLS_LIST_EXIT; not desktop deployment")
     finally:
         JOB.close()
 

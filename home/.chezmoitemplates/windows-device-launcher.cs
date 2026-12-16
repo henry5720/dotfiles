@@ -40,7 +40,13 @@ internal static class DeviceEntry
         OwnedJob job = null;
         try
         {
-            string manifest = Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".json");
+            string location = Assembly.GetExecutingAssembly().Location;
+            if (File.Exists(Path.Combine(Path.GetDirectoryName(location), "device-entry-update.json")))
+            {
+                Console.Error.WriteLine("native entry: update pending; retry after installer recovery");
+                return 75;
+            }
+            string manifest = Path.ChangeExtension(location, ".json");
             Dictionary<string, object> data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
                 File.ReadAllText(manifest, new UTF8Encoding(false, true)));
             if (Convert.ToInt32(data["version"]) != 1) throw new ArgumentException("manifest version");

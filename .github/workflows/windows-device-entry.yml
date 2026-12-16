@@ -19,6 +19,7 @@ on:
       - 'script/tests/opencode_native_lease.py'
       - 'script/tests/native_launcher_checks.py'
       - 'script/tests/compile-windows-device-entry.ps1'
+      - 'script/tests/windows-device-installer-checks.ps1'
       - 'script/tests/windows-device-entry.ps1'
   workflow_dispatch:
     inputs:

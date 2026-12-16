@@ -4,6 +4,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 
@@ -78,4 +79,78 @@ def check_real_cli(run, exe, services, env, cwd):
     for args in (['--help'], ['config', 'check', '--file', str(services)]):
         result = run([str(exe), *args], legacy, cwd, creationflags=0x08000000)
         assert result['stdout'] or result['stderr'], 'CLI unexpectedly empty'
+    if exe.stem == 'device-access':
+        log = Path(env['NATIVE_MCP_LOG'])
+        before = log.read_bytes() if log.exists() else None
+        result = run([str(exe), 'devices'], legacy, cwd, creationflags=0x08000000)
+        devices = json.loads(result['stdout'])
+        assert devices['mapping'].startswith('未建立'), devices
+        assert devices['local']['windows_session'] == 'not-probed', devices
+        assert (log.read_bytes() if log.exists() else None) == before, 'devices started backend'
+        print('GREEN=DEVICES_UTF8_JSON_NO_BACKEND', flush=True)
     print('GREEN=REAL_SOURCE_CLI_WITH_LEGACY_PARENT_CODEC', flush=True)
+
+
+def check_gateway_bytes(job, exe, env, cwd):
+    """額外逐 byte 稽核，不拿這個小client代替真OpenCode全鏈證據。"""
+    proc = job.popen([str(exe), 'mcp', 'windows-mcp'], env=env, cwd=cwd,
+                     creationflags=0x08000000, stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    incoming = queue.Queue()
+    frames, errors = [], []
+    def collect(stream, kind):
+        for line in iter(stream.readline, b''):
+            incoming.put((kind, line))
+        incoming.put((kind, None))
+    readers = [threading.Thread(target=collect, args=(stream, kind), daemon=True)
+               for stream, kind in ((proc.stdout, 'stdout'), (proc.stderr, 'stderr'))]
+    for reader in readers: reader.start()
+    def consume(kind, line):
+        if line is None: return None
+        text = line.decode('utf-8', errors='strict')
+        if kind == 'stderr':
+            errors.append(text)
+            return None
+        frame = json.loads(text)
+        assert frame.get('jsonrpc') == '2.0', frame
+        frames.append(frame)
+        return frame
+    def send(value):
+        proc.stdin.write((json.dumps(value, ensure_ascii=False) + '\n').encode('utf-8'))
+        proc.stdin.flush()
+    def response(number):
+        deadline = time.monotonic() + 30
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0: raise TimeoutError('Gateway byte audit response deadline')
+            kind, line = incoming.get(timeout=remaining)
+            if kind == 'stdout' and line is None: raise AssertionError('Gateway stdout closed early')
+            frame = consume(kind, line)
+            if frame and frame.get('id') == number:
+                assert 'result' in frame and 'error' not in frame, frame
+                return frame['result']
+    try:
+        send({'jsonrpc':'2.0', 'id':1, 'method':'initialize', 'params': {
+            'protocolVersion':'2025-06-18', 'capabilities':{},
+            'clientInfo':{'name':'byte-audit-only', 'version':'1'}}})
+        response(1)
+        send({'jsonrpc':'2.0', 'method':'notifications/initialized'})
+        send({'jsonrpc':'2.0', 'id':2, 'method':'tools/list', 'params':{}})
+        tools = response(2)['tools']
+        assert any(t['name'] == 'echo' for t in tools), tools
+        proc.stdin.close()
+        proc.wait(timeout=15)
+        assert proc.returncode == 0, proc.returncode
+        for reader in readers:
+            reader.join(timeout=5)
+            assert not reader.is_alive(), 'Gateway retained stdio after normal exit'
+        while not incoming.empty(): consume(*incoming.get_nowait())
+        assert {f.get('id') for f in frames} >= {1, 2}, frames
+        print('GREEN=GATEWAY_BYTE_AUDIT_' + exe.stem + '; every stdout line UTF8 JSON-RPC; exit0', flush=True)
+    finally:
+        if proc.poll() is None: proc.kill()
+        proc.wait(timeout=10)
+        if not proc.stdin.closed: proc.stdin.close()
+        for reader in readers: reader.join(timeout=5)
+        proc.stdout.close()
+        proc.stderr.close()

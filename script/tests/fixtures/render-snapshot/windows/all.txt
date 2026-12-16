@@ -110,6 +110,7 @@ idiomatic_version_file_enable_tools = ["node", "pnpm"]
 .chezmoiscripts/run_onchange_after_set-mcp-env.ps1.tmpl
 
 ## 會跑的腳本
+.chezmoiscripts/run_after_zy-device-entry.ps1.tmpl
 .chezmoiscripts/run_after_zz-install-failed-summary.ps1.tmpl
 .chezmoiscripts/run_onchange_after_create-gitconfig.ps1.tmpl
 .chezmoiscripts/run_onchange_after_install-agent-config.ps1.tmpl
@@ -120,6 +121,328 @@ idiomatic_version_file_enable_tools = ["node", "pnpm"]
 .chezmoiscripts/run_onchange_after_sync-skillshare.ps1.tmpl
 .chezmoiscripts/run_onchange_after_zz-env-skipped.ps1.tmpl
 .chezmoiscripts/run_onchange_before_install-packages-windows.ps1.tmpl
+
+### .chezmoiscripts/run_after_zy-device-entry.ps1.tmpl
+$env:PSModulePath = (($env:PSModulePath -split ';') | Where-Object { $_ -notmatch '\\PowerShell\\|\\Microsoft\.PowerShell_' }) -join ';'
+function T([string]$b64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) }
+
+$retrying = $false
+$retry_key = 'device-entry'
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $HOME ".local\state\dotfiles\retry\$retry_key")
+
+function skip_fail([string]$what, [string]$fix) {
+    if (-not $retry_key) { throw 'skip_fail: include ps1-retry first' }
+    Write-Host ((T '55Wl6YGOIHswfSjpgJnmrKHoo53lpLHmlZcs6Yyv6Kqk6KiK5oGv5Zyo5LiK6Z2iKTp7MX0=') -f $what, $fix)
+    $d = Join-Path $HOME '.local\state\dotfiles'
+    New-Item -ItemType Directory -Force (Join-Path $d 'retry') | Out-Null
+    [IO.File]::AppendAllText((Join-Path $d 'install-failed'), "- ${what}:${fix}`n", (New-Object Text.UTF8Encoding $false))
+    New-Item -ItemType File -Force (Join-Path $d "retry\$retry_key") | Out-Null
+}
+
+$ErrorActionPreference = 'Stop'
+try {
+$script:DeviceEntryOwner = 'dotfiles/windows-device-entry'
+$script:DeviceEntryAllowed = @('remote-access.exe','remote-access.json','device-access.exe','device-access.json','device-entry-owned.json')
+
+function Convert-DeviceEntryMap($Value) {
+    if ($Value -is [Management.Automation.PSCustomObject]) {
+        $map = @{}
+        foreach ($p in $Value.PSObject.Properties) { $map[$p.Name] = Convert-DeviceEntryMap $p.Value }
+        return $map
+    }
+    if ($Value -is [Array]) {
+        $list = @()
+        foreach ($item in $Value) { $list += ,(Convert-DeviceEntryMap $item) }
+        return ,$list
+    }
+    return $Value
+}
+function Read-DeviceEntryJson($Path) {
+    if ((Get-Item -LiteralPath $Path).Length -gt 1048576) { throw 'Native metadata is too large' }
+    return Convert-DeviceEntryMap (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+function Get-DeviceEntryHash($Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+function Get-DeviceEntryTextHash([string]$Text) {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)))).Replace('-','').ToLowerInvariant() }
+    finally { $hash.Dispose() }
+}
+function Write-DeviceEntryJson($Path, $Value) {
+    [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 12 -Compress), (New-Object Text.UTF8Encoding $false))
+}
+function Resolve-DeviceEntryPath($Path, $Kind) {
+    if ($Path -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)' -or $Path.IndexOf([char]0) -ge 0) { throw 'Expected absolute Windows path' }
+    if (-not (Test-Path -LiteralPath $Path -PathType $Kind)) { throw "Missing native entry prerequisite: $Kind" }
+    return (Resolve-Path -LiteralPath $Path).ProviderPath
+}
+function Test-DeviceEntryPathList($List, $Directory) {
+    foreach ($part in ($List -split ';')) {
+        if (-not $part.Trim()) { continue }
+        try {
+            $path = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($part.Trim().Trim('"'))).TrimEnd('\')
+            if ($path -ieq $Directory.TrimEnd('\')) { return $true }
+        } catch { }
+    }
+    return $false
+}
+function Invoke-DeviceEntryCompiler($OutputPath) {
+    if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSEdition -ne 'Desktop' -or
+        $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        throw 'Native entry compiler requires Windows PowerShell 5.1 / FullLanguage / .NET Framework; no SDK is installed automatically'
+    }
+    if (-not $script:DeviceEntryCode) { throw 'Fixed repository CSharp source not supplied by installer' }
+    Add-Type -TypeDefinition $script:DeviceEntryCode -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll') -OutputAssembly $OutputPath -OutputType ConsoleApplication
+    if (-not (Test-Path -LiteralPath $OutputPath -PathType Leaf)) { throw 'Native compiler produced no executable' }
+}
+function Test-DeviceEntryHelp($Executable) {
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $Executable
+    $start.Arguments = '--help'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = New-Object Text.UTF8Encoding -ArgumentList $false,$true
+    $start.StandardErrorEncoding = New-Object Text.UTF8Encoding -ArgumentList $false,$true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $process.StandardInput.Close()
+        $output = $process.StandardOutput.ReadToEndAsync()
+        $errorOutput = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            $null = $process.WaitForExit(10000)
+            throw 'Staged native --help timed out; no backend was requested'
+        }
+        $text = $output.GetAwaiter().GetResult()
+        $null = $errorOutput.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0 -or -not $text) { throw 'Staged native --help failed; old version preserved' }
+    } finally { $process.Dispose() }
+}
+function Publish-DeviceEntryFile($Source, $Target) {
+    if (Test-Path -LiteralPath $Target) { [IO.File]::Replace($Source, $Target, $null) }
+    else { [IO.File]::Move($Source, $Target) }
+}
+function Read-DeviceEntryOwner($Directory, [switch]$SkipFiles) {
+    $path = Join-Path $Directory 'device-entry-owned.json'
+    if (-not (Test-Path -LiteralPath $path)) {
+        if ($SkipFiles) { return $null }
+        foreach ($name in $script:DeviceEntryAllowed) {
+            if (Test-Path -LiteralPath (Join-Path $Directory $name)) { throw 'Unowned native entry conflict; nothing overwritten' }
+        }
+        return $null
+    }
+    $owner = Read-DeviceEntryJson $path
+    if ($owner.owner -cne $script:DeviceEntryOwner -or $owner.version -ne 1 -or $owner.gate_protocol -ne 1) {
+        throw 'Unknown native entry manifest; nothing overwritten'
+    }
+    if ($owner.files -isnot [Collections.IDictionary] -or -not $owner.entries -or -not $owner.source -or -not $owner.request) { throw 'Incomplete owned manifest' }
+    foreach ($entry in $owner.entries) {
+        if ($entry -cnotin @('remote-access','device-access') -or -not $owner.files.ContainsKey($entry + '.exe') -or -not $owner.files.ContainsKey($entry + '.json')) { throw 'Incomplete owned alias' }
+    }
+    foreach ($name in $owner.files.Keys) {
+        if ($name -notin $script:DeviceEntryAllowed -or $name -eq 'device-entry-owned.json') { throw 'Unknown owned file name' }
+        if ($owner.files[$name] -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid owned hash' }
+        if (-not $SkipFiles) {
+            $file = Join-Path $Directory $name
+            if (-not (Test-Path -LiteralPath $file) -or (Get-DeviceEntryHash $file) -cne $owner.files[$name]) {
+                throw 'Owned native entry changed or missing; refusing to replace unknown content'
+            }
+        }
+    }
+    foreach ($name in $script:DeviceEntryAllowed) {
+        if (-not $SkipFiles -and $name -ne 'device-entry-owned.json' -and -not $owner.files.ContainsKey($name) -and
+            (Test-Path -LiteralPath (Join-Path $Directory $name))) { throw 'Unowned alias conflict' }
+    }
+    return $owner
+}
+function Complete-DeviceEntryRecovery($Directory) {
+    $journalPath = Join-Path $Directory 'device-entry-update.json'
+    if (-not (Test-Path -LiteralPath $journalPath)) { return }
+    $journal = Read-DeviceEntryJson $journalPath
+    if ($journal.owner -cne $script:DeviceEntryOwner -or $journal.version -ne 1 -or
+        $journal.recovery -cnotmatch '^device-entry-recovery-[0-9a-f]{32}$') { throw 'Unknown native update journal' }
+    if ($journal.next -isnot [Collections.IDictionary] -or $journal.previous -isnot [Collections.IDictionary] -or
+        -not $journal.next.ContainsKey('device-entry-owned.json') -or $journal.next.Count -ne $journal.previous.Count) { throw 'Incomplete recovery journal' }
+    foreach ($name in $journal.next.Keys) {
+        if ($name -notin $script:DeviceEntryAllowed -or -not $journal.previous.ContainsKey($name) -or
+            $journal.next[$name] -cnotmatch '^[0-9a-f]{64}$' -or
+            ($journal.previous[$name] -and $journal.previous[$name] -cnotmatch '^[0-9a-f]{64}$')) { throw 'Invalid recovery inventory' }
+    }
+    $recovery = Join-Path $Directory $journal.recovery
+    if (-not (Test-Path -LiteralPath $recovery -PathType Container) -or
+        ((Get-Item -LiteralPath $recovery).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe recovery directory' }
+    $committed = $true
+    foreach ($name in $journal.next.Keys) {
+        if ($name -notin $script:DeviceEntryAllowed) { throw 'Unknown recovery file' }
+        $file = Join-Path $Directory $name
+        if (-not (Test-Path -LiteralPath $file) -or (Get-DeviceEntryHash $file) -cne $journal.next[$name]) { $committed = $false }
+    }
+    if (-not $committed) {
+        foreach ($name in $journal.next.Keys) {
+            $target = Join-Path $Directory $name
+            $current = if (Test-Path -LiteralPath $target) { Get-DeviceEntryHash $target } else { $null }
+            $previous = $journal.previous[$name]
+            if ($current -and $current -cne $journal.next[$name] -and $current -cne $previous) {
+                throw 'Recovery found unknown content; journal/backups retained, no overwrite'
+            }
+            if ($previous) {
+                $backup = Join-Path (Join-Path $recovery 'previous') $name
+                if (-not (Test-Path -LiteralPath $backup) -or (Get-DeviceEntryHash $backup) -cne $previous) { throw 'Recovery backup missing or changed' }
+                if ($current -cne $previous) {
+                    $restore = Join-Path $recovery ('restore-' + $name)
+                    Copy-Item -LiteralPath $backup -Destination $restore
+                    if ($current) { [IO.File]::Replace($restore, $target, $null) } else { [IO.File]::Move($restore, $target) }
+                }
+            } elseif ($current) {
+                [IO.File]::Delete($target)
+            }
+        }
+    }
+    foreach ($name in $journal.next.Keys) {
+        $expected = if ($committed) { $journal.next[$name] } else { $journal.previous[$name] }
+        $path = Join-Path $Directory $name
+        if ($expected) {
+            if (-not (Test-Path -LiteralPath $path) -or (Get-DeviceEntryHash $path) -cne $expected) { throw 'Recovery verification failed' }
+        } elseif (Test-Path -LiteralPath $path) { throw 'Recovery could not remove own new file' }
+    }
+    Remove-Item -LiteralPath $journalPath
+}
+function Install-DeviceEntry {
+    param([Parameter(Mandatory=$true)][string]$Uv,
+          [string]$SourceRoot,
+          [Parameter(Mandatory=$true)][string]$RegisteredPath,
+          [string[]]$Entries = @('remote-access','device-access'))
+    $ErrorActionPreference = 'Stop'
+    if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSEdition -ne 'Desktop' -or
+        $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { throw 'Requires WinPS5.1 / FullLanguage / existing .NET compiler; no policy bypass' }
+    $directory = Resolve-DeviceEntryPath (Join-Path $env:LOCALAPPDATA 'Programs\skillshare') 'Container'
+    $null = Resolve-DeviceEntryPath (Join-Path $directory 'skillshare.exe') 'Leaf'
+    if (-not (Test-DeviceEntryPathList $RegisteredPath $directory)) { throw 'Skillshare directory is not registered on PATH; do not silently edit global PATH' }
+    if (-not (Test-DeviceEntryPathList $env:PATH $directory)) { Write-Warning 'PATH is registered but this process is stale; restart the client yourself' }
+    $uvPath = Resolve-DeviceEntryPath $Uv 'Leaf'
+    if ([IO.Path]::GetFileName($uvPath) -ine 'uv.exe') { throw 'Expected resolved uv.exe, not a shell or another service' }
+    $Entries = @($Entries | Sort-Object -Unique)
+    if ($Entries -contains 'device-access' -and $Entries -notcontains 'remote-access') { $Entries = @('remote-access') + $Entries }
+    $Entries = @($Entries | Sort-Object -Unique)
+    $journalPath = Join-Path $directory 'device-entry-update.json'
+    $old = Read-DeviceEntryOwner $directory -SkipFiles:(Test-Path -LiteralPath $journalPath)
+    if (-not $SourceRoot) { $SourceRoot = if ($old) { $old.source } else { Join-Path $env:APPDATA 'skillshare' } }
+    $sourcePath = Resolve-DeviceEntryPath $SourceRoot 'Container'
+    $requirements = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\remote-access\scripts\requirements-mcp.txt') 'Leaf'
+    foreach ($entry in $Entries) {
+        if ($entry -cnotin @('remote-access','device-access')) { throw 'Unsupported native entry' }
+        $null = Resolve-DeviceEntryPath (Join-Path $sourcePath "skills\$entry\scripts\$entry") 'Leaf'
+    }
+    $uvIdentity = @(& $uvPath --version)
+    if ($LASTEXITCODE -ne 0 -or ($uvIdentity -join '') -notmatch '^uv ') { throw 'UV prerequisite did not identify as uv' }
+    if (-not $script:DeviceEntryCode) { throw 'Missing fixed repository CSharp source' }
+    $codeHash = Get-DeviceEntryTextHash $script:DeviceEntryCode
+    $request = [ordered]@{code=$codeHash; uv=$uvPath; source=$sourcePath; requirements=(Get-DeviceEntryHash $requirements); entries=$Entries}
+    $requestJson = $request | ConvertTo-Json -Depth 5 -Compress
+    $requestHash = Get-DeviceEntryTextHash $requestJson
+    $lockPath = Join-Path $directory 'device-entry-install.lock'
+    $created = -not (Test-Path -LiteralPath $lockPath)
+    $lock = [IO.File]::Open($lockPath, $(if ($created) {[IO.FileMode]::CreateNew} else {[IO.FileMode]::Open}), [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $stage = $null
+    try {
+        if ($created) {
+            $bytes = [Text.Encoding]::ASCII.GetBytes($script:DeviceEntryOwner)
+            $lock.Write($bytes,0,$bytes.Length); $lock.Flush($true)
+        } else {
+            if ($lock.Length -ne $script:DeviceEntryOwner.Length) { throw 'Unknown installer lock; not changed' }
+            $bytes = New-Object byte[] $lock.Length
+            $null = $lock.Read($bytes,0,$bytes.Length)
+            if ([Text.Encoding]::ASCII.GetString($bytes) -cne $script:DeviceEntryOwner) { throw 'Unknown installer lock; not changed' }
+        }
+        Complete-DeviceEntryRecovery $directory
+        $old = Read-DeviceEntryOwner $directory
+        if ($old -and $old.request -ceq $requestHash) {
+            return [pscustomobject]@{status='unchanged'; recompiled=$false; entries=$Entries}
+        }
+        $stage = Join-Path ([IO.Path]::GetTempPath()) ('device-entry-stage-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $binary = Join-Path $stage 'native-entry-build.exe'
+        $recompiled = $true
+        if ($old -and $old.code -ceq $codeHash) {
+            Copy-Item -LiteralPath (Join-Path $directory ($old.entries[0] + '.exe')) -Destination $binary
+            $recompiled = $false
+        } else { Invoke-DeviceEntryCompiler $binary }
+        $files = @{}
+        foreach ($entry in $Entries) {
+            $exe = Join-Path $stage ($entry + '.exe')
+            Copy-Item -LiteralPath $binary -Destination $exe
+            $data = [ordered]@{version=1; uv=$uvPath; source=$sourcePath; entry=$entry; requirements_sha256=$request.requirements}
+            $json = Join-Path $stage ($entry + '.json')
+            Write-DeviceEntryJson $json $data
+            Test-DeviceEntryHelp $exe
+            $files[$entry + '.exe'] = Get-DeviceEntryHash $exe
+            $files[$entry + '.json'] = Get-DeviceEntryHash $json
+        }
+        if ($old) {
+            foreach ($entry in $old.entries) {
+                if ($entry -notin $Entries) { throw 'Refusing implicit removal of an existing alias' }
+            }
+        }
+        $owner = [ordered]@{owner=$script:DeviceEntryOwner; version=1; gate_protocol=1; code=$codeHash; request=$requestHash; uv=$uvPath; source=$sourcePath; entries=$Entries; files=$files}
+        Write-DeviceEntryJson (Join-Path $stage 'device-entry-owned.json') $owner
+        $next = @{}
+        foreach ($name in @($files.Keys) + @('device-entry-owned.json')) { $next[$name] = Get-DeviceEntryHash (Join-Path $stage $name) }
+        $recoveryName = 'device-entry-recovery-' + [Guid]::NewGuid().ToString('N')
+        $recovery = Join-Path $directory $recoveryName
+        $previousDir = Join-Path $recovery 'previous'
+        $nextDir = Join-Path $recovery 'next'
+        New-Item -ItemType Directory -Path $previousDir,$nextDir | Out-Null
+        $previous = @{}
+        foreach ($name in $next.Keys) {
+            $current = Join-Path $directory $name
+            if (Test-Path -LiteralPath $current) {
+                $previous[$name] = Get-DeviceEntryHash $current
+                Copy-Item -LiteralPath $current -Destination (Join-Path $previousDir $name)
+            } else { $previous[$name] = $null }
+            Copy-Item -LiteralPath (Join-Path $stage $name) -Destination (Join-Path $nextDir $name)
+        }
+        $journal = [ordered]@{owner=$script:DeviceEntryOwner; version=1; recovery=$recoveryName; previous=$previous; next=$next}
+        $journalTemp = Join-Path $recovery 'journal.json'
+        Write-DeviceEntryJson $journalTemp $journal
+        [IO.File]::Move($journalTemp, $journalPath)
+        try {
+            foreach ($name in @($files.Keys | Sort-Object) + @('device-entry-owned.json')) {
+                if ($previous[$name] -cne $next[$name]) {
+                    Publish-DeviceEntryFile (Join-Path $nextDir $name) (Join-Path $directory $name)
+                }
+            }
+            Complete-DeviceEntryRecovery $directory
+        } catch {
+            $failure = $_
+            Complete-DeviceEntryRecovery $directory
+            throw $failure
+        }
+        return [pscustomobject]@{status='installed'; recompiled=$recompiled; code=$codeHash; entries=$Entries}
+    } finally {
+        if ($stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse }
+        $lock.Dispose()
+    }
+}
+
+    $script:DeviceEntryCode = T 'Ly8g5Zu65a6a56iL5byP56K877yb6Lev5b6R6IiH5YWl5Y+j5Y+q6K6A5Y+W5ZCM5ZCNIEpTT04g6LOH5paZ77yM5LiN55Sf5oiQ5oiW5Z+36KGM56iL5byP56K877yPc2hlbGwg5a2X5Liy44CCCnVzaW5nIFN5c3RlbTsKdXNpbmcgU3lzdGVtLkNvbGxlY3Rpb25zLkdlbmVyaWM7CnVzaW5nIFN5c3RlbS5EaWFnbm9zdGljczsKdXNpbmcgU3lzdGVtLklPOwp1c2luZyBTeXN0ZW0uUmVmbGVjdGlvbjsKdXNpbmcgU3lzdGVtLlJ1bnRpbWUuSW50ZXJvcFNlcnZpY2VzOwp1c2luZyBTeXN0ZW0uVGV4dDsKdXNpbmcgU3lzdGVtLldlYi5TY3JpcHQuU2VyaWFsaXphdGlvbjsKCmludGVybmFsIHN0YXRpYyBjbGFzcyBEZXZpY2VFbnRyeQp7CiAgICBwcml2YXRlIHN0YXRpYyBzdHJpbmcgQWJzb2x1dGUoc3RyaW5nIHZhbHVlKQogICAgewogICAgICAgIGlmIChTdHJpbmcuSXNOdWxsT3JFbXB0eSh2YWx1ZSkgfHwgdmFsdWUuSW5kZXhPZignXDAnKSA+PSAwIHx8CiAgICAgICAgICAgICEodmFsdWUuU3RhcnRzV2l0aCgiXFxcXCIsIFN0cmluZ0NvbXBhcmlzb24uT3JkaW5hbCkgfHwKICAgICAgICAgICAgICAodmFsdWUuTGVuZ3RoID49IDMgJiYgQ2hhci5Jc0xldHRlcih2YWx1ZVswXSkgJiYgdmFsdWVbMV0gPT0gJzonICYmCiAgICAgICAgICAgICAgICh2YWx1ZVsyXSA9PSAnXFwnIHx8IHZhbHVlWzJdID09ICcvJykpKSkKICAgICAgICAgICAgdGhyb3cgbmV3IEFyZ3VtZW50RXhjZXB0aW9uKCJhYnNvbHV0ZSBwYXRoIHJlcXVpcmVkIik7CiAgICAgICAgcmV0dXJuIFBhdGguR2V0RnVsbFBhdGgodmFsdWUpOwogICAgfQoKICAgIC8vIFdpbmRvd3MgQ1JUIGFyZ3bvvJrlvJXomZ/liY3oiIfntZDlsL7nmoTlj43mlpznt5rpoIjliqDlgI3vvJvnqbrlrZfkuLLkuZ/kv53nlZnjgIIKICAgIGludGVybmFsIHN0YXRpYyBzdHJpbmcgUXVvdGUoc3RyaW5nIHZhbHVlKQogICAgewogICAgICAgIFN0cmluZ0J1aWxkZXIgcmVzdWx0ID0gbmV3IFN0cmluZ0J1aWxkZXIoIlwiIik7CiAgICAgICAgaW50IHNsYXNoZXMgPSAwOwogICAgICAgIGZvcmVhY2ggKGNoYXIgYyBpbiB2YWx1ZSkKICAgICAgICB7CiAgICAgICAgICAgIGlmIChjID09ICdcXCcpIHsgc2xhc2hlcysrOyBjb250aW51ZTsgfQogICAgICAgICAgICBpZiAoYyA9PSAnIicpIHJlc3VsdC5BcHBlbmQoJ1xcJywgc2xhc2hlcyAqIDIgKyAxKS5BcHBlbmQoJyInKTsKICAgICAgICAgICAgZWxzZSByZXN1bHQuQXBwZW5kKCdcXCcsIHNsYXNoZXMpLkFwcGVuZChjKTsKICAgICAgICAgICAgc2xhc2hlcyA9IDA7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXN1bHQuQXBwZW5kKCdcXCcsIHNsYXNoZXMgKiAyKS5BcHBlbmQoJyInKS5Ub1N0cmluZygpOwogICAgfQoKICAgIHB1YmxpYyBzdGF0aWMgaW50IE1haW4oc3RyaW5nW10gdGFpbCkKICAgIHsKICAgICAgICBPd25lZEpvYiBqb2IgPSBudWxsOwogICAgICAgIHRyeQogICAgICAgIHsKICAgICAgICAgICAgc3RyaW5nIGxvY2F0aW9uID0gQXNzZW1ibHkuR2V0RXhlY3V0aW5nQXNzZW1ibHkoKS5Mb2NhdGlvbjsKICAgICAgICAgICAgaWYgKEZpbGUuRXhpc3RzKFBhdGguQ29tYmluZShQYXRoLkdldERpcmVjdG9yeU5hbWUobG9jYXRpb24pLCAiZGV2aWNlLWVudHJ5LXVwZGF0ZS5qc29uIikpKQogICAgICAgICAgICB7CiAgICAgICAgICAgICAgICBDb25zb2xlLkVycm9yLldyaXRlTGluZSgibmF0aXZlIGVudHJ5OiB1cGRhdGUgcGVuZGluZzsgcmV0cnkgYWZ0ZXIgaW5zdGFsbGVyIHJlY292ZXJ5Iik7CiAgICAgICAgICAgICAgICByZXR1cm4gNzU7CiAgICAgICAgICAgIH0KICAgICAgICAgICAgc3RyaW5nIG1hbmlmZXN0ID0gUGF0aC5DaGFuZ2VFeHRlbnNpb24obG9jYXRpb24sICIuanNvbiIpOwogICAgICAgICAgICBEaWN0aW9uYXJ5PHN0cmluZywgb2JqZWN0PiBkYXRhID0gbmV3IEphdmFTY3JpcHRTZXJpYWxpemVyKCkuRGVzZXJpYWxpemU8RGljdGlvbmFyeTxzdHJpbmcsIG9iamVjdD4+KAogICAgICAgICAgICAgICAgRmlsZS5SZWFkQWxsVGV4dChtYW5pZmVzdCwgbmV3IFVURjhFbmNvZGluZyhmYWxzZSwgdHJ1ZSkpKTsKICAgICAgICAgICAgaWYgKENvbnZlcnQuVG9JbnQzMihkYXRhWyJ2ZXJzaW9uIl0pICE9IDEpIHRocm93IG5ldyBBcmd1bWVudEV4Y2VwdGlvbigibWFuaWZlc3QgdmVyc2lvbiIpOwogICAgICAgICAgICBzdHJpbmcgdXYgPSBBYnNvbHV0ZSgoc3RyaW5nKWRhdGFbInV2Il0pOwogICAgICAgICAgICBzdHJpbmcgc291cmNlID0gQWJzb2x1dGUoKHN0cmluZylkYXRhWyJzb3VyY2UiXSk7CiAgICAgICAgICAgIHN0cmluZyBuYW1lID0gKHN0cmluZylkYXRhWyJlbnRyeSJdOwogICAgICAgICAgICBpZiAobmFtZSAhPSAicmVtb3RlLWFjY2VzcyIgJiYgbmFtZSAhPSAiZGV2aWNlLWFjY2VzcyIpIHRocm93IG5ldyBBcmd1bWVudEV4Y2VwdGlvbigiZW50cnkiKTsKICAgICAgICAgICAgc3RyaW5nIGVudHJ5ID0gUGF0aC5Db21iaW5lKHNvdXJjZSwgInNraWxscyIsIG5hbWUsICJzY3JpcHRzIiwgbmFtZSk7CiAgICAgICAgICAgIHN0cmluZyByZXF1aXJlbWVudHMgPSBQYXRoLkNvbWJpbmUoc291cmNlLCAic2tpbGxzIiwgInJlbW90ZS1hY2Nlc3MiLCAic2NyaXB0cyIsICJyZXF1aXJlbWVudHMtbWNwLnR4dCIpOwogICAgICAgICAgICBpZiAoIXV2LkVuZHNXaXRoKCIuZXhlIiwgU3RyaW5nQ29tcGFyaXNvbi5PcmRpbmFsSWdub3JlQ2FzZSkgfHwgIUZpbGUuRXhpc3RzKHV2KSB8fAogICAgICAgICAgICAgICAgIURpcmVjdG9yeS5FeGlzdHMoc291cmNlKSB8fCAhRmlsZS5FeGlzdHMoZW50cnkpIHx8ICFGaWxlLkV4aXN0cyhyZXF1aXJlbWVudHMpKQogICAgICAgICAgICAgICAgdGhyb3cgbmV3IEZpbGVOb3RGb3VuZEV4Y2VwdGlvbigibmF0aXZlIHNvdXJjZSBvciBydW50aW1lIG1pc3NpbmciKTsKICAgICAgICAgICAgTGlzdDxzdHJpbmc+IGFyZ3MgPSBuZXcgTGlzdDxzdHJpbmc+KG5ldyBzdHJpbmdbXSB7CiAgICAgICAgICAgICAgICAicnVuIiwgIi0tcXVpZXQiLCAiLS1uby1wcm9qZWN0IiwgIi0tcHl0aG9uIiwgIj49My4xMSIsICItLXdpdGgtcmVxdWlyZW1lbnRzIiwgcmVxdWlyZW1lbnRzLAogICAgICAgICAgICAgICAgInB5dGhvbiIsICItQiIsIGVudHJ5CiAgICAgICAgICAgIH0pOwogICAgICAgICAgICBhcmdzLkFkZFJhbmdlKHRhaWwpOwogICAgICAgICAgICBTdHJpbmdCdWlsZGVyIGNvbW1hbmQgPSBuZXcgU3RyaW5nQnVpbGRlcigpOwogICAgICAgICAgICBmb3JlYWNoIChzdHJpbmcgYXJnIGluIGFyZ3MpCiAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgIGlmIChjb21tYW5kLkxlbmd0aCA+IDApIGNvbW1hbmQuQXBwZW5kKCcgJyk7CiAgICAgICAgICAgICAgICBjb21tYW5kLkFwcGVuZChRdW90ZShhcmcpKTsKICAgICAgICAgICAgfQogICAgICAgICAgICBqb2IgPSBuZXcgT3duZWRKb2IoKTsKICAgICAgICAgICAgam9iLkpvaW5TZWxmKCk7IC8vIOWtkOeoi+W6j+WcqCBDcmVhdGVQcm9jZXNzIOeVtuS4i+e5vOaJvyBqb2LvvIzkuI3nlZnlhYggc3Bhd24g5YaNIGFzc2lnbiDnmoTnq7bmhYvjgIIKICAgICAgICAgICAgUHJvY2Vzc1N0YXJ0SW5mbyBzdGFydCA9IG5ldyBQcm9jZXNzU3RhcnRJbmZvKHV2LCBjb21tYW5kLlRvU3RyaW5nKCkpOwogICAgICAgICAgICBzdGFydC5Vc2VTaGVsbEV4ZWN1dGUgPSBmYWxzZTsKICAgICAgICAgICAgc3RhcnQuQ3JlYXRlTm9XaW5kb3cgPSB0cnVlOwogICAgICAgICAgICBzdGFydC5SZWRpcmVjdFN0YW5kYXJkSW5wdXQgPSBmYWxzZTsKICAgICAgICAgICAgc3RhcnQuUmVkaXJlY3RTdGFuZGFyZE91dHB1dCA9IGZhbHNlOwogICAgICAgICAgICBzdGFydC5SZWRpcmVjdFN0YW5kYXJkRXJyb3IgPSBmYWxzZTsKICAgICAgICAgICAgaW50IGNvZGUgPSBSdW5DaGlsZChzdGFydCk7CiAgICAgICAgICAgIGJvb2wgY2xlYW4gPSBqb2IuQ29tcGxldGUoKTsKICAgICAgICAgICAgam9iID0gbnVsbDsKICAgICAgICAgICAgaWYgKCFjbGVhbikgeyBDb25zb2xlLkVycm9yLldyaXRlTGluZSgibmF0aXZlIGVudHJ5OiBmb3JjZWQgZGVzY2VuZGFudCBjbGVhbnVwIik7IHJldHVybiA3MDsgfQogICAgICAgICAgICByZXR1cm4gY29kZTsKICAgICAgICB9CiAgICAgICAgY2F0Y2ggKEV4Y2VwdGlvbiBlcnJvcikKICAgICAgICB7CiAgICAgICAgICAgIC8vIOS4jeaKiuWPr+iDveWQq+S9v+eUqOiAheWPg+aVuOeahCBleGNlcHRpb24gbWVzc2FnZSDljbDpgLLljZTlrpogc3Rkb3V044CCCiAgICAgICAgICAgIFN5c3RlbS5Db21wb25lbnRNb2RlbC5XaW4zMkV4Y2VwdGlvbiB3aW4zMiA9IGVycm9yIGFzIFN5c3RlbS5Db21wb25lbnRNb2RlbC5XaW4zMkV4Y2VwdGlvbjsKICAgICAgICAgICAgQ29uc29sZS5FcnJvci5Xcml0ZUxpbmUoIm5hdGl2ZSBlbnRyeTogIiArIGVycm9yLkdldFR5cGUoKS5OYW1lICsKICAgICAgICAgICAgICAgICh3aW4zMiA9PSBudWxsID8gIiIgOiAiIGNvZGU9IiArIHdpbjMyLk5hdGl2ZUVycm9yQ29kZSkpOwogICAgICAgICAgICBpZiAoam9iICE9IG51bGwpIGpvYi5Db21wbGV0ZSgpOwogICAgICAgICAgICByZXR1cm4gMTI3OwogICAgICAgIH0KICAgIH0KCiAgICBbU3RydWN0TGF5b3V0KExheW91dEtpbmQuU2VxdWVudGlhbCwgQ2hhclNldD1DaGFyU2V0LlVuaWNvZGUpXQogICAgcHJpdmF0ZSBzdHJ1Y3QgU3RhcnR1cAogICAgewogICAgICAgIHB1YmxpYyBpbnQgc2l6ZTsKICAgICAgICBwdWJsaWMgSW50UHRyIHJlc2VydmVkLCBkZXNrdG9wLCB0aXRsZTsKICAgICAgICBwdWJsaWMgdWludCB4LCB5LCB3aWR0aCwgaGVpZ2h0LCB4Q2hhcnMsIHlDaGFycywgZmlsbCwgZmxhZ3M7CiAgICAgICAgcHVibGljIHVzaG9ydCBzaG93LCByZXNlcnZlZFNpemU7CiAgICAgICAgcHVibGljIEludFB0ciByZXNlcnZlZEJ5dGVzLCBpbnB1dCwgb3V0cHV0LCBlcnJvcjsKICAgIH0KICAgIFtTdHJ1Y3RMYXlvdXQoTGF5b3V0S2luZC5TZXF1ZW50aWFsKV0KICAgIHByaXZhdGUgc3RydWN0IENoaWxkSW5mbyB7IHB1YmxpYyBJbnRQdHIgcHJvY2VzcywgdGhyZWFkOyBwdWJsaWMgdWludCBwaWQsIHRpZDsgfQogICAgW0RsbEltcG9ydCgia2VybmVsMzIuZGxsIiwgU2V0TGFzdEVycm9yPXRydWUpXSBwcml2YXRlIHN0YXRpYyBleHRlcm4gSW50UHRyIEdldFN0ZEhhbmRsZShpbnQga2luZCk7CiAgICBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiKV0gcHJpdmF0ZSBzdGF0aWMgZXh0ZXJuIEludFB0ciBHZXRDdXJyZW50UHJvY2VzcygpOwogICAgW0RsbEltcG9ydCgia2VybmVsMzIuZGxsIildIHByaXZhdGUgc3RhdGljIGV4dGVybiBJbnRQdHIgR2V0Q29uc29sZVdpbmRvdygpOwogICAgW0RsbEltcG9ydCgia2VybmVsMzIuZGxsIiwgU2V0TGFzdEVycm9yPXRydWUpXQogICAgcHJpdmF0ZSBzdGF0aWMgZXh0ZXJuIGJvb2wgRHVwbGljYXRlSGFuZGxlKEludFB0ciBzb3VyY2VQcm9jZXNzLCBJbnRQdHIgc291cmNlLCBJbnRQdHIgdGFyZ2V0UHJvY2VzcywKICAgICAgICBvdXQgSW50UHRyIHRhcmdldCwgdWludCBhY2Nlc3MsIGJvb2wgaW5oZXJpdCwgdWludCBvcHRpb25zKTsKICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIENoYXJTZXQ9Q2hhclNldC5Vbmljb2RlLCBTZXRMYXN0RXJyb3I9dHJ1ZSldCiAgICBwcml2YXRlIHN0YXRpYyBleHRlcm4gSW50UHRyIENyZWF0ZUZpbGUoc3RyaW5nIG5hbWUsIHVpbnQgYWNjZXNzLCB1aW50IHNoYXJlLCBJbnRQdHIgc2VjdXJpdHksCiAgICAgICAgdWludCBjcmVhdGlvbiwgdWludCBmbGFncywgSW50UHRyIHRlbXBsYXRlKTsKICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIENoYXJTZXQ9Q2hhclNldC5Vbmljb2RlLCBTZXRMYXN0RXJyb3I9dHJ1ZSldCiAgICBwcml2YXRlIHN0YXRpYyBleHRlcm4gYm9vbCBDcmVhdGVQcm9jZXNzKHN0cmluZyBhcHBsaWNhdGlvbiwgU3RyaW5nQnVpbGRlciBjb21tYW5kLCBJbnRQdHIgcHJvY2Vzc1NlY3VyaXR5LAogICAgICAgIEludFB0ciB0aHJlYWRTZWN1cml0eSwgYm9vbCBpbmhlcml0LCB1aW50IGZsYWdzLCBJbnRQdHIgZW52aXJvbm1lbnQsIHN0cmluZyBjd2QsCiAgICAgICAgcmVmIFN0YXJ0dXAgc3RhcnR1cCwgb3V0IENoaWxkSW5mbyBjaGlsZCk7CiAgICBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiLCBTZXRMYXN0RXJyb3I9dHJ1ZSldIHByaXZhdGUgc3RhdGljIGV4dGVybiB1aW50IFdhaXRGb3JTaW5nbGVPYmplY3QoSW50UHRyIGhhbmRsZSwgdWludCB0aW1lb3V0KTsKICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIFNldExhc3RFcnJvcj10cnVlKV0gcHJpdmF0ZSBzdGF0aWMgZXh0ZXJuIGJvb2wgR2V0RXhpdENvZGVQcm9jZXNzKEludFB0ciBwcm9jZXNzLCBvdXQgdWludCBjb2RlKTsKICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIpXSBwcml2YXRlIHN0YXRpYyBleHRlcm4gYm9vbCBDbG9zZUhhbmRsZShJbnRQdHIgaGFuZGxlKTsKCiAgICBwcml2YXRlIHN0YXRpYyBJbnRQdHIgSW5oZXJpdGFibGVTdGFuZGFyZChpbnQga2luZCkKICAgIHsKICAgICAgICBJbnRQdHIgc291cmNlID0gR2V0U3RkSGFuZGxlKGtpbmQpOwogICAgICAgIGJvb2wgbnVsID0gc291cmNlID09IEludFB0ci5aZXJvIHx8IHNvdXJjZSA9PSBuZXcgSW50UHRyKC0xKTsKICAgICAgICBpZiAobnVsKQogICAgICAgIHsKICAgICAgICAgICAgc291cmNlID0gQ3JlYXRlRmlsZSgiTlVMIiwga2luZCA9PSAtMTAgPyAweDgwMDAwMDAwVSA6IDB4NDAwMDAwMDBVLCAzLAogICAgICAgICAgICAgICAgSW50UHRyLlplcm8sIDMsIDAsIEludFB0ci5aZXJvKTsKICAgICAgICAgICAgaWYgKHNvdXJjZSA9PSBuZXcgSW50UHRyKC0xKSkgdGhyb3cgbmV3IFN5c3RlbS5Db21wb25lbnRNb2RlbC5XaW4zMkV4Y2VwdGlvbihNYXJzaGFsLkdldExhc3RXaW4zMkVycm9yKCkpOwogICAgICAgIH0KICAgICAgICB0cnkKICAgICAgICB7CiAgICAgICAgICAgIEludFB0ciByZXN1bHQ7CiAgICAgICAgICAgIGlmICghRHVwbGljYXRlSGFuZGxlKEdldEN1cnJlbnRQcm9jZXNzKCksIHNvdXJjZSwgR2V0Q3VycmVudFByb2Nlc3MoKSwgb3V0IHJlc3VsdCwgMCwgdHJ1ZSwgMikpCiAgICAgICAgICAgICAgICB0aHJvdyBuZXcgU3lzdGVtLkNvbXBvbmVudE1vZGVsLldpbjMyRXhjZXB0aW9uKE1hcnNoYWwuR2V0TGFzdFdpbjMyRXJyb3IoKSk7CiAgICAgICAgICAgIHJldHVybiByZXN1bHQ7CiAgICAgICAgfQogICAgICAgIGZpbmFsbHkgeyBpZiAobnVsKSBDbG9zZUhhbmRsZShzb3VyY2UpOyB9CiAgICB9CgogICAgcHJpdmF0ZSBzdGF0aWMgaW50IFJ1bkNoaWxkKFByb2Nlc3NTdGFydEluZm8gc3RhcnQpCiAgICB7CiAgICAgICAgaWYgKHN0YXJ0LlVzZVNoZWxsRXhlY3V0ZSkgdGhyb3cgbmV3IEFyZ3VtZW50RXhjZXB0aW9uKCJzaGVsbCBleGVjdXRpb24gaXMgZm9yYmlkZGVuIik7CiAgICAgICAgLy8gLk5FVCBGcmFtZXdvcmsg5ZyoIGhpZGRlbi1jb25zb2xlL25vLXJlZGlyZWN0IOaDheWig+acg+mBuuWksSBzdGRpb++8m+ebtOaOpeWCs+aXouaciSBwaXBlIGhhbmRsZXPjgIIKICAgICAgICAvLyDkuI0gcmVsYXnjgIHkuI3mlLnnt6jnorzvvIzkuI3mlLnljp8gaGFuZGxlIOeahCBpbmhlcml0YW5jZSBmbGFn44CCCiAgICAgICAgU3RhcnR1cCBzdGFydHVwID0gbmV3IFN0YXJ0dXAoKTsKICAgICAgICBzdGFydHVwLnNpemUgPSBNYXJzaGFsLlNpemVPZih0eXBlb2YoU3RhcnR1cCkpOwogICAgICAgIHN0YXJ0dXAuZmxhZ3MgPSAweDEwMDsgLy8gU1RBUlRGX1VTRVNUREhBTkRMRVMKICAgICAgICBDaGlsZEluZm8gY2hpbGQgPSBuZXcgQ2hpbGRJbmZvKCk7CiAgICAgICAgdHJ5CiAgICAgICAgewogICAgICAgICAgICBzdGFydHVwLmlucHV0ID0gSW5oZXJpdGFibGVTdGFuZGFyZCgtMTApOwogICAgICAgICAgICBzdGFydHVwLm91dHB1dCA9IEluaGVyaXRhYmxlU3RhbmRhcmQoLTExKTsKICAgICAgICAgICAgc3RhcnR1cC5lcnJvciA9IEluaGVyaXRhYmxlU3RhbmRhcmQoLTEyKTsKICAgICAgICAgICAgU3RyaW5nQnVpbGRlciBsaW5lID0gbmV3IFN0cmluZ0J1aWxkZXIoUXVvdGUoc3RhcnQuRmlsZU5hbWUpICsgIiAiICsgc3RhcnQuQXJndW1lbnRzKTsKICAgICAgICAgICAgdWludCBmbGFncyA9IEdldENvbnNvbGVXaW5kb3coKSA9PSBJbnRQdHIuWmVybyA/IDB4MDgwMDAwMDBVIDogMFU7IC8vIOeEoeaWsCBjb25zb2xlIOimlueql+OAggogICAgICAgICAgICBpZiAoIUNyZWF0ZVByb2Nlc3Moc3RhcnQuRmlsZU5hbWUsIGxpbmUsIEludFB0ci5aZXJvLCBJbnRQdHIuWmVybywgdHJ1ZSwgZmxhZ3MsCiAgICAgICAgICAgICAgICBJbnRQdHIuWmVybywgbnVsbCwgcmVmIHN0YXJ0dXAsIG91dCBjaGlsZCkpCiAgICAgICAgICAgICAgICB0aHJvdyBuZXcgU3lzdGVtLkNvbXBvbmVudE1vZGVsLldpbjMyRXhjZXB0aW9uKE1hcnNoYWwuR2V0TGFzdFdpbjMyRXJyb3IoKSk7CiAgICAgICAgICAgIGlmIChXYWl0Rm9yU2luZ2xlT2JqZWN0KGNoaWxkLnByb2Nlc3MsIDB4RkZGRkZGRkYpICE9IDApCiAgICAgICAgICAgICAgICB0aHJvdyBuZXcgU3lzdGVtLkNvbXBvbmVudE1vZGVsLldpbjMyRXhjZXB0aW9uKE1hcnNoYWwuR2V0TGFzdFdpbjMyRXJyb3IoKSk7CiAgICAgICAgICAgIHVpbnQgY29kZTsKICAgICAgICAgICAgaWYgKCFHZXRFeGl0Q29kZVByb2Nlc3MoY2hpbGQucHJvY2Vzcywgb3V0IGNvZGUpKQogICAgICAgICAgICAgICAgdGhyb3cgbmV3IFN5c3RlbS5Db21wb25lbnRNb2RlbC5XaW4zMkV4Y2VwdGlvbihNYXJzaGFsLkdldExhc3RXaW4zMkVycm9yKCkpOwogICAgICAgICAgICByZXR1cm4gdW5jaGVja2VkKChpbnQpY29kZSk7CiAgICAgICAgfQogICAgICAgIGZpbmFsbHkKICAgICAgICB7CiAgICAgICAgICAgIGlmIChjaGlsZC50aHJlYWQgIT0gSW50UHRyLlplcm8pIENsb3NlSGFuZGxlKGNoaWxkLnRocmVhZCk7CiAgICAgICAgICAgIGlmIChjaGlsZC5wcm9jZXNzICE9IEludFB0ci5aZXJvKSBDbG9zZUhhbmRsZShjaGlsZC5wcm9jZXNzKTsKICAgICAgICAgICAgaWYgKHN0YXJ0dXAuaW5wdXQgIT0gSW50UHRyLlplcm8pIENsb3NlSGFuZGxlKHN0YXJ0dXAuaW5wdXQpOwogICAgICAgICAgICBpZiAoc3RhcnR1cC5vdXRwdXQgIT0gSW50UHRyLlplcm8pIENsb3NlSGFuZGxlKHN0YXJ0dXAub3V0cHV0KTsKICAgICAgICAgICAgaWYgKHN0YXJ0dXAuZXJyb3IgIT0gSW50UHRyLlplcm8pIENsb3NlSGFuZGxlKHN0YXJ0dXAuZXJyb3IpOwogICAgICAgIH0KICAgIH0KCiAgICBwcml2YXRlIHNlYWxlZCBjbGFzcyBPd25lZEpvYgogICAgewogICAgICAgIHByaXZhdGUgSW50UHRyIGhhbmRsZTsKICAgICAgICBbU3RydWN0TGF5b3V0KExheW91dEtpbmQuU2VxdWVudGlhbCldIHByaXZhdGUgc3RydWN0IEJhc2ljCiAgICAgICAgewogICAgICAgICAgICBwdWJsaWMgbG9uZyBwcm9jZXNzVGltZSwgam9iVGltZTsKICAgICAgICAgICAgcHVibGljIHVpbnQgZmxhZ3M7CiAgICAgICAgICAgIHB1YmxpYyBVSW50UHRyIG1pbldvcmtpbmcsIG1heFdvcmtpbmc7CiAgICAgICAgICAgIHB1YmxpYyB1aW50IGFjdGl2ZUxpbWl0OwogICAgICAgICAgICBwdWJsaWMgVUludFB0ciBhZmZpbml0eTsKICAgICAgICAgICAgcHVibGljIHVpbnQgcHJpb3JpdHksIHNjaGVkdWxpbmc7CiAgICAgICAgfQogICAgICAgIFtTdHJ1Y3RMYXlvdXQoTGF5b3V0S2luZC5TZXF1ZW50aWFsKV0gcHJpdmF0ZSBzdHJ1Y3QgTGltaXRzCiAgICAgICAgewogICAgICAgICAgICBwdWJsaWMgQmFzaWMgYmFzaWM7CiAgICAgICAgICAgIHB1YmxpYyB1bG9uZyByZWFkT3BzLCB3cml0ZU9wcywgb3RoZXJPcHMsIHJlYWRCeXRlcywgd3JpdGVCeXRlcywgb3RoZXJCeXRlczsKICAgICAgICAgICAgcHVibGljIFVJbnRQdHIgcHJvY2Vzc01lbW9yeSwgam9iTWVtb3J5LCBwZWFrUHJvY2VzcywgcGVha0pvYjsKICAgICAgICB9CiAgICAgICAgW0RsbEltcG9ydCgia2VybmVsMzIuZGxsIiwgQ2hhclNldD1DaGFyU2V0LlVuaWNvZGUsIFNldExhc3RFcnJvcj10cnVlKV0KICAgICAgICBwcml2YXRlIHN0YXRpYyBleHRlcm4gSW50UHRyIENyZWF0ZUpvYk9iamVjdChJbnRQdHIgc2VjdXJpdHksIHN0cmluZyBuYW1lKTsKICAgICAgICBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiLCBTZXRMYXN0RXJyb3I9dHJ1ZSldCiAgICAgICAgcHJpdmF0ZSBzdGF0aWMgZXh0ZXJuIGJvb2wgU2V0SW5mb3JtYXRpb25Kb2JPYmplY3QoSW50UHRyIGpvYiwgaW50IGtpbmQsIHJlZiBMaW1pdHMgbGltaXRzLCB1aW50IHNpemUpOwogICAgICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIFNldExhc3RFcnJvcj10cnVlKV0KICAgICAgICBwcml2YXRlIHN0YXRpYyBleHRlcm4gYm9vbCBRdWVyeUluZm9ybWF0aW9uSm9iT2JqZWN0KEludFB0ciBqb2IsIGludCBraW5kLCBJbnRQdHIgZGF0YSwgdWludCBzaXplLCBJbnRQdHIgcmV0dXJuZWQpOwogICAgICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIFNldExhc3RFcnJvcj10cnVlKV0KICAgICAgICBwcml2YXRlIHN0YXRpYyBleHRlcm4gYm9vbCBBc3NpZ25Qcm9jZXNzVG9Kb2JPYmplY3QoSW50UHRyIGpvYiwgSW50UHRyIHByb2Nlc3MpOwogICAgICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIFNldExhc3RFcnJvcj10cnVlKV0KICAgICAgICBwcml2YXRlIHN0YXRpYyBleHRlcm4gYm9vbCBJc1Byb2Nlc3NJbkpvYihJbnRQdHIgcHJvY2VzcywgSW50UHRyIGpvYiwgb3V0IGJvb2wgYmVsb25ncyk7CiAgICAgICAgW0RsbEltcG9ydCgia2VybmVsMzIuZGxsIildIHByaXZhdGUgc3RhdGljIGV4dGVybiBJbnRQdHIgR2V0Q3VycmVudFByb2Nlc3MoKTsKICAgICAgICBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiKV0gcHJpdmF0ZSBzdGF0aWMgZXh0ZXJuIGJvb2wgQ2xvc2VIYW5kbGUoSW50UHRyIHZhbHVlKTsKCiAgICAgICAgcHJpdmF0ZSB2b2lkIFNldEZsYWdzKHVpbnQgZmxhZ3MpCiAgICAgICAgewogICAgICAgICAgICBMaW1pdHMgbGltaXRzID0gbmV3IExpbWl0cygpOwogICAgICAgICAgICBsaW1pdHMuYmFzaWMuZmxhZ3MgPSBmbGFnczsKICAgICAgICAgICAgaWYgKCFTZXRJbmZvcm1hdGlvbkpvYk9iamVjdChoYW5kbGUsIDksIHJlZiBsaW1pdHMsICh1aW50KU1hcnNoYWwuU2l6ZU9mKHR5cGVvZihMaW1pdHMpKSkpCiAgICAgICAgICAgICAgICB0aHJvdyBuZXcgU3lzdGVtLkNvbXBvbmVudE1vZGVsLldpbjMyRXhjZXB0aW9uKE1hcnNoYWwuR2V0TGFzdFdpbjMyRXJyb3IoKSk7CiAgICAgICAgfQogICAgICAgIHB1YmxpYyBPd25lZEpvYigpCiAgICAgICAgewogICAgICAgICAgICBoYW5kbGUgPSBDcmVhdGVKb2JPYmplY3QoSW50UHRyLlplcm8sIG51bGwpOwogICAgICAgICAgICBpZiAoaGFuZGxlID09IEludFB0ci5aZXJvKSB0aHJvdyBuZXcgU3lzdGVtLkNvbXBvbmVudE1vZGVsLldpbjMyRXhjZXB0aW9uKE1hcnNoYWwuR2V0TGFzdFdpbjMyRXJyb3IoKSk7CiAgICAgICAgICAgIFNldEZsYWdzKDB4MjAwMCk7IC8vIEpPQl9PQkpFQ1RfTElNSVRfS0lMTF9PTl9KT0JfQ0xPU0UKICAgICAgICB9CiAgICAgICAgcHVibGljIHZvaWQgSm9pblNlbGYoKQogICAgICAgIHsKICAgICAgICAgICAgaWYgKCFBc3NpZ25Qcm9jZXNzVG9Kb2JPYmplY3QoaGFuZGxlLCBHZXRDdXJyZW50UHJvY2VzcygpKSkKICAgICAgICAgICAgICAgIHRocm93IG5ldyBTeXN0ZW0uQ29tcG9uZW50TW9kZWwuV2luMzJFeGNlcHRpb24oTWFyc2hhbC5HZXRMYXN0V2luMzJFcnJvcigpKTsKICAgICAgICB9CiAgICAgICAgcHVibGljIGJvb2wgQ29tcGxldGUoKQogICAgICAgIHsKICAgICAgICAgICAgYm9vbCBjbGVhbiA9IHRydWU7CiAgICAgICAgICAgIEludFB0ciBidWZmZXIgPSBNYXJzaGFsLkFsbG9jSEdsb2JhbCg2NTUzNik7CiAgICAgICAgICAgIHRyeQogICAgICAgICAgICB7CiAgICAgICAgICAgICAgICBpZiAoIVF1ZXJ5SW5mb3JtYXRpb25Kb2JPYmplY3QoaGFuZGxlLCAzLCBidWZmZXIsIDY1NTM2LCBJbnRQdHIuWmVybykpCiAgICAgICAgICAgICAgICAgICAgdGhyb3cgbmV3IFN5c3RlbS5Db21wb25lbnRNb2RlbC5XaW4zMkV4Y2VwdGlvbihNYXJzaGFsLkdldExhc3RXaW4zMkVycm9yKCkpOwogICAgICAgICAgICAgICAgaW50IGNvdW50ID0gTWFyc2hhbC5SZWFkSW50MzIoYnVmZmVyLCA0KTsKICAgICAgICAgICAgICAgIGludCBzZWxmID0gUHJvY2Vzcy5HZXRDdXJyZW50UHJvY2VzcygpLklkOwogICAgICAgICAgICAgICAgZm9yIChpbnQgaSA9IDA7IGkgPCBjb3VudDsgaSsrKQogICAgICAgICAgICAgICAgewogICAgICAgICAgICAgICAgICAgIGludCBwaWQgPSBJbnRQdHIuU2l6ZSA9PSA4ID8gKGludClNYXJzaGFsLlJlYWRJbnQ2NChidWZmZXIsIDggKyBpICogOCkgOiBNYXJzaGFsLlJlYWRJbnQzMihidWZmZXIsIDggKyBpICogNCk7CiAgICAgICAgICAgICAgICAgICAgaWYgKHBpZCA9PSBzZWxmKSBjb250aW51ZTsKICAgICAgICAgICAgICAgICAgICB0cnkKICAgICAgICAgICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAgICAgICAgIHVzaW5nIChQcm9jZXNzIGNoaWxkID0gUHJvY2Vzcy5HZXRQcm9jZXNzQnlJZChwaWQpKQogICAgICAgICAgICAgICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICBib29sIGJlbG9uZ3M7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICBpZiAoIUlzUHJvY2Vzc0luSm9iKGNoaWxkLkhhbmRsZSwgaGFuZGxlLCBvdXQgYmVsb25ncykpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgdGhyb3cgbmV3IFN5c3RlbS5Db21wb25lbnRNb2RlbC5XaW4zMkV4Y2VwdGlvbihNYXJzaGFsLkdldExhc3RXaW4zMkVycm9yKCkpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgaWYgKCFiZWxvbmdzIHx8IGNoaWxkLkhhc0V4aXRlZCkgY29udGludWU7IC8vIFBJRCDoi6Xlt7Lph43nlKjvvIzntZXkuI3norDkuI3lsazmlrzmraQgam9iIOeahOeoi+W6j+OAggogICAgICAgICAgICAgICAgICAgICAgICAgICAgY2xlYW4gPSBmYWxzZTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgIGNoaWxkLktpbGwoKTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmICghY2hpbGQuV2FpdEZvckV4aXQoNTAwMCkpIHRocm93IG5ldyBUaW1lb3V0RXhjZXB0aW9uKCJkZXNjZW5kYW50IGNsZWFudXAiKTsKICAgICAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICBjYXRjaCAoQXJndW1lbnRFeGNlcHRpb24pIHsgfSAvLyDmn6XoqaLlvozlt7Loh6rnhLbpgIDlh7rjgIIKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgIC8vIOato+W4uCBNYWluIHJldHVybiDliY3op6PpmaQga2lsbCBmbGFn77yM6YG/5YWN5oqKIGxhdW5jaGVyIOiHquW3seeahCBleGl0IGNvZGUg5pS55a+r44CCCiAgICAgICAgICAgICAgICAvLyDpnZ7mraPluLgga2lsbCDmmYLmraTomZXkuI3mnIPln7fooYzvvIxPUyDpl5zplokgaGFuZGxlIOacg+a4heaOieaVtOWAiyBvd25lZCB0cmVl44CCCiAgICAgICAgICAgICAgICBTZXRGbGFncygwKTsKICAgICAgICAgICAgICAgIENsb3NlSGFuZGxlKGhhbmRsZSk7CiAgICAgICAgICAgICAgICBoYW5kbGUgPSBJbnRQdHIuWmVybzsKICAgICAgICAgICAgfQogICAgICAgICAgICBmaW5hbGx5IHsgTWFyc2hhbC5GcmVlSEdsb2JhbChidWZmZXIpOyB9CiAgICAgICAgICAgIHJldHVybiBjbGVhbjsKICAgICAgICB9CiAgICB9Cn0K'
+    $registered = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    $originalPath = $env:Path
+    try {
+        $env:Path = $originalPath + ';' + $registered
+        $mise = Get-Command mise.exe -CommandType Application -ErrorAction Stop
+        $uv = @(& $mise.Source --cd $HOME which uv)
+        if ($LASTEXITCODE -ne 0 -or $uv.Count -ne 1) { throw 'mise which uv failed; native entry unchanged' }
+        $uv = $uv[0].Trim()
+    } finally { $env:Path = $originalPath }
+    Install-DeviceEntry -Uv $uv -RegisteredPath $registered | ConvertTo-Json -Compress
+} catch {
+    skip_fail 'device-access / remote-access' ((T '5Y6f55Sf5YWl5Y+j5pyq5pu05paw77yaezB944CC5pei5pyJIG93bmVkIOeJiOacrOS/neeVme+8m+aqouafpSBTa2lsbHNoYXJlIOiou+WGiiBQQVRI44CBVVYg6IiHIHNvdXJjZSDliY3mj5DvvIzlv4XopoHmmYLoh6rooYzph43llZ8gY2xpZW5044CC5pu05pawIGpvdXJuYWwg5bCa5Zyo5pmC6ZyA6YeN6LeR55Sf5oiQ5Zmo5oGi5b6p77yM5LiN6KaB5Yiq6Zmk6ZmM55Sf5qqU5qGI5oiW5YGc5o6J5Yil55qE56iL5bqP44CC') -f $_.Exception.Message)
+}
+exit 0
 
 ### .chezmoiscripts/run_after_zz-install-failed-summary.ps1.tmpl
 $env:PSModulePath = (($env:PSModulePath -split ';') | Where-Object { $_ -notmatch '\\PowerShell\\|\\Microsoft\.PowerShell_' }) -join ';'

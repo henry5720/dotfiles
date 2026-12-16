@@ -1,0 +1,32 @@
+{{- /* 原生入口在 mise、agent-config source 與 sync 完成後生成，排序在 zz 彙整之前。
+       官方 run_after_ 排序：https://www.chezmoi.io/user-guide/use-scripts-to-perform-actions/
+       exe 是 installer 產物，不把不存在於 source 的 binary target 假裝列進白名單。
+       helper/C# 是本 repo 固定 source；Root、UV 與 argv 只作資料，不插入程式碼。
+       每次 apply 驗 owned hash，無變不重編；不讀私人 services/age、不啟 backend、不改登錄 PATH。
+       已有 client 可能繼承舊 PATH；只提示重啟，不替使用者重啟。
+       mise which 解析真正 exe，不把依賴 profile/cwd 的 shim 寫進 manifest：
+       https://mise.jdx.dev/cli/which.html */ -}}
+{{- if has "agent-config" (splitList " " (includeTemplate "tools-to-install" .)) -}}
+{{ includeTemplate "ps1-winps-modules" . }}
+{{ includeTemplate "ps1-text" . }}
+{{ includeTemplate "ps1-retry" (dict "key" "device-entry" "home" .chezmoi.homeDir) }}
+{{ includeTemplate "ps1-skip" . }}
+$ErrorActionPreference = 'Stop'
+try {
+{{ includeTemplate "windows-device-installer.ps1" . }}
+    $script:DeviceEntryCode = T '{{ includeTemplate "windows-device-launcher.cs" . | b64enc }}'
+    $registered = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    $originalPath = $env:Path
+    try {
+        $env:Path = $originalPath + ';' + $registered
+        $mise = Get-Command mise.exe -CommandType Application -ErrorAction Stop
+        $uv = @(& $mise.Source --cd $HOME which uv)
+        if ($LASTEXITCODE -ne 0 -or $uv.Count -ne 1) { throw 'mise which uv failed; native entry unchanged' }
+        $uv = $uv[0].Trim()
+    } finally { $env:Path = $originalPath }
+    Install-DeviceEntry -Uv $uv -RegisteredPath $registered | ConvertTo-Json -Compress
+} catch {
+    skip_fail 'device-access / remote-access' ((T '{{ "原生入口未更新：{0}。既有 owned 版本保留；檢查 Skillshare 註冊 PATH、UV 與 source 前提，必要時自行重啟 client。更新 journal 尚在時需重跑生成器恢復，不要刪除陌生檔案或停掉別的程序。" | b64enc }}') -f $_.Exception.Message)
+}
+exit 0
+{{ end -}}
