@@ -60,7 +60,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
-    for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi", "mise"):
+    for key in ("source", "dotfiles", "root", "uv", "opencode", "skillshare", "chezmoi", "mise", "git"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument('--compiler-matrix-only', action='store_true')
     parser.add_argument('--job-limit-prototype-only', action='store_true')
@@ -139,7 +139,7 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
     try:
         if args.lifecycle_regression_only:
             powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
-            regression(JOB, run, powershell, args.dotfiles, root, source, args.uv, env, cwd)
+            regression(JOB, run, powershell, args.dotfiles, root, source, args.uv, args.git, env, cwd)
             return
         if args.job_limit_prototype_only:
             powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')

@@ -1,7 +1,7 @@
-﻿param([Parameter(Mandatory=$true)][string]$Dotfiles,[Parameter(Mandatory=$true)][string]$Root)
+﻿param([Parameter(Mandatory=$true)][string]$Dotfiles,[Parameter(Mandatory=$true)][string]$Root,[Parameter(Mandatory=$true)][string]$Git)
 $ErrorActionPreference='Stop'
 . (Join-Path $Dotfiles 'home\.chezmoitemplates\windows-device-installer.ps1')
-$old = @(& git -C $Dotfiles show '9208f5c345d3b50dd0d7276542f9b4f067557af6:home/.chezmoitemplates/windows-device-launcher.cs') -join "`n"
+$old = @(& $Git -C $Dotfiles show '9208f5c345d3b50dd0d7276542f9b4f067557af6:home/.chezmoitemplates/windows-device-launcher.cs') -join "`n"
 $old += "`n"
 if ((Get-DeviceEntryTextHash $old) -cne 'af2efcc097fa94748331a3df621b4cd448d1ee719b24a9f88ff391e1d0682603') { throw 'Regression fixed red source hash mismatch' }
 $current=Get-Content -LiteralPath (Join-Path $Dotfiles 'home\.chezmoitemplates\windows-device-launcher.cs') -Raw -Encoding UTF8

@@ -32,9 +32,9 @@ if sys.argv[1]=='helper':
 '''
 
 
-def regression(job, run, powershell, dotfiles, root, source, uv, env, cwd):
+def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     run([powershell,'-NoProfile','-NonInteractive','-File',str(dotfiles/'script/tests/compile-lifecycle-regression.ps1'),
-         '-Dotfiles',str(dotfiles),'-Root',str(root)],env,cwd)
+         '-Dotfiles',str(dotfiles),'-Root',str(root),'-Git',str(git)],env,cwd)
     k=job.k
     k.CreateEventW.argtypes=[ctypes.c_void_p,w.BOOL,w.BOOL,w.LPCWSTR];k.CreateEventW.restype=w.HANDLE
     k.SetEvent.argtypes=[w.HANDLE];k.SetEvent.restype=w.BOOL
