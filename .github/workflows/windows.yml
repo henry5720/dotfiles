@@ -24,11 +24,13 @@ on:
     paths:
       - 'home/**'
       - '.github/workflows/windows.yml'
+      - 'script/tests/test_terminal_profiles.py'
   push:
     branches: [main]
     paths:
       - 'home/**'
       - '.github/workflows/windows.yml'
+      - 'script/tests/test_terminal_profiles.py'
   workflow_dispatch:
 
 # 同一個 PR 又 push 時取消還在跑的舊一輪,只跑最新的(公開 repo 的標準 runner 不計費,這是為了省時間)
@@ -86,6 +88,9 @@ jobs:
           winget install --id twpayne.chezmoi --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE -ne 0) { exit 1 }
           "$env:LOCALAPPDATA\Microsoft\WinGet\Links" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Terminal Core selector 的隔離 fixture
+        run: python -X utf8 -m unittest script/tests/test_terminal_profiles.py -v
 
       # 3. runner 預裝的 Chrome 是企業版 MSI(winget id Google.Chrome),選裝工具表的 headless-chrome 是官網版的
       #    Google.Chrome.EXE。不移掉,測的是公司派發的機器:packages.yaml 的 wingetAlsoInstalledAs 讓它算已安裝、跳過,
