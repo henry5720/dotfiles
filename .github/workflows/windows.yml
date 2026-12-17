@@ -25,12 +25,18 @@ on:
       - 'home/**'
       - '.github/workflows/windows.yml'
       - 'script/tests/test_terminal_profiles.py'
+      - 'script/tests/test_windows.py'
+      - 'script/tests/windows_module_guard_runtime.py'
+      - 'script/tests/ps1_module_guard.ps1'
   push:
     branches: [main]
     paths:
       - 'home/**'
       - '.github/workflows/windows.yml'
       - 'script/tests/test_terminal_profiles.py'
+      - 'script/tests/test_windows.py'
+      - 'script/tests/windows_module_guard_runtime.py'
+      - 'script/tests/ps1_module_guard.ps1'
   workflow_dispatch:
 
 # 同一個 PR 又 push 時取消還在跑的舊一輪,只跑最新的(公開 repo 的標準 runner 不計費,這是為了省時間)
@@ -88,6 +94,13 @@ jobs:
           winget install --id twpayne.chezmoi --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE -ne 0) { exit 1 }
           "$env:LOCALAPPDATA\Microsoft\WinGet\Links" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: PowerShell module guard 真 AST（缺 runtime 必須失敗）
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:POWERSHELL_TEST_EXE = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          python script/tests/windows_module_guard_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Terminal Core selector 的隔離 fixture
         run: python -X utf8 -m unittest script/tests/test_terminal_profiles.py -v

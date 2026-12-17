@@ -44,6 +44,16 @@ python script/tests/windows_ci_gate_runtime.py
 
 前提是 Python 3 與 `pwsh`（或 Windows PowerShell）已安裝、可從 PATH 找到。Linux 上若已有自行驗證過的 portable PowerShell，可用 `POWERSHELL_TEST_EXE=/絕對路徑/pwsh python3 script/tests/windows_ci_gate_runtime.py` 明確指定；缺 runtime 時專用入口 exit 2，不 skip。這是 CI 的 status／metadata 契約測試，不會連 desktop 或執行 production installer。
 
+## PowerShell module guard 的專用 AST 測試
+
+通用 Python discover 的 `test_windows.py` 不要求 PowerShell：只檢查固定 `ReadRegisteredPath` 宣告與接續的 module guard，不自製任意 PowerShell parser。宣告變動須同步 review 這份契約；真首 executable statement 的語意由專用入口驗：
+
+```powershell
+python script/tests/windows_module_guard_runtime.py
+```
+
+此入口不由一般 discover 收取，明確執行真 AST 八個正反例及全部渲染 Windows 腳本的 guard，缺 Python／PowerShell 就失敗（缺 PowerShell exit 2），不 skip。Windows workflow 兩個 job 都強制執行，paths 包含 helper、入口與相關通用測試。Linux 若已有驗證過的 portable PowerShell，可用 `POWERSHELL_TEST_EXE=/絕對路徑/pwsh python3 script/tests/windows_module_guard_runtime.py`；不自動下載 runtime。這是只解析、不執行受測 production 腳本的 gate，不能用通用靜態測試通過代替。
+
 ## Windows 實機清單
 
 Windows 沒有容器可以跑 e2e。改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、
