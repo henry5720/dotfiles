@@ -58,6 +58,9 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       USE_PROMPT: 用途：按一個字母（full 完整／minimal 精簡：只要 shell 體驗／custom 自訂）
       TOOLS_PROMPT: 選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）
+      # 正式公開 default source；只比對安裝結果，不改clone來源。main漂移必須明報。
+      EXPECTED_CONSUMER_SHA: 1f83116e0bcf184b9acd0b26c9f867110e4662c4
+      EXPECTED_CONSUMER_TREE: 1d2cee015ea14a4a533f1b08abeeb01b9a7f2742
     steps:
       # persist-credentials: false:source 整個複製到家目錄,不要把 token 帶進 .git/config
       - uses: actions/checkout@v5
@@ -128,6 +131,12 @@ jobs:
           $bad = Select-String -Path "$env:RUNNER_TEMP\init.log" -Encoding utf8 -Pattern 'FullyQualifiedErrorId', '這次裝失敗', '沒裝好', '找不到 winget', '找不到 mise'
           if ($bad) { '腳本有錯:'; $bad; exit 1 }
 
+      - name: 記錄正式 consumer 身分
+        if: matrix.use == 'full'
+        run: |
+          & "$env:GITHUB_WORKSPACE\script\tests\windows-ci-source-metadata.ps1" -Output "$env:RUNNER_TEMP\consumer-metadata.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 5. 完整勾了 Windows 裝不了的,要在略過彙整裡看到(run_onchange_after_zz-env-skipped.ps1);
       #    該略過哪些照這台渲染 tools-skipped,不寫死
       - name: 裝不了的有略過
@@ -147,15 +156,17 @@ jobs:
           }
 
       # 6. 實機清單第 1 項:檔案全部跟 source 一致,也沒有還沒跑過的腳本(run_onchange_ 失敗或沒跑會留在 status)。
-      #    「這次裝失敗」的彙整(run_after_zz-install-failed-summary.ps1)是 run_after_,每次 apply 都跑、status 永遠看得到它,
-      #    照 macos.yml 排除;「裝不了」那支(zz-env-skipped.ps1)是 run_onchange_,跑過就不在 status
+      #    兩個已知run_after_（zy-device-entry與zz-install-failed-summary）每次apply都跑；
+      #    只按精確target排除，未知/onchange仍須失敗；「裝不了」那支(zz-env-skipped.ps1)是 run_onchange_,跑過就不在 status
       - name: chezmoi verify
         run: |
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
           Get-Content -Encoding utf8 "$HOME\.config\chezmoi\chezmoi.toml"
           chezmoi verify --exclude scripts
           if ($LASTEXITCODE -ne 0) { chezmoi diff --exclude scripts; exit 1 }
-          $pending = chezmoi status --include scripts | Where-Object { $_ -notmatch 'zz-install-failed-summary' }
+          . "$env:GITHUB_WORKSPACE\script\tests\windows-ci-status.ps1"
+          $pending = @(Get-UnexpectedWindowsPending -Lines @(chezmoi status --include scripts))
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($pending) { "還有腳本待跑:"; $pending; exit 1 }
 
       # 6b. ~/.gitconfig 是 create-gitconfig.ps1 建的、chezmoi 不管(#412):git config --global 寫到它,
@@ -257,7 +268,9 @@ jobs:
           if ($changed) { "第二次 apply 改了這些檔:"; $changed; exit 1 }
           $diff = chezmoi diff --exclude scripts
           if ($diff) { $diff; exit 1 }
-          $pending = chezmoi status --include scripts | Where-Object { $_ -notmatch 'zz-install-failed-summary' }
+          . "$env:GITHUB_WORKSPACE\script\tests\windows-ci-status.ps1"
+          $pending = @(Get-UnexpectedWindowsPending -Lines @(chezmoi status --include scripts))
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($pending) { "還有腳本待跑:"; $pending; exit 1 }
           "沒有重新下載($(@($before).Count) 個檔),diff 沒有輸出"
 
@@ -294,5 +307,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.use }}-logs
-          path: ${{ runner.temp }}/*.log
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/consumer-metadata.json
           if-no-files-found: ignore
