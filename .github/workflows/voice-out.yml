@@ -1,0 +1,38 @@
+# 只用 fake TTS 與暫存 FIFO；不裝朗讀服務、不連 desktop、不碰使用者設定。
+name: Voice-out fixture
+
+on:
+  pull_request:
+    paths:
+      - 'home/dot_local/bin/executable_voice-out-speak'
+      - 'script/tests/test_voice_out_speak.py'
+      - 'script/tests/voice_group_fixture.py'
+      - 'script/tests/fixtures/voice_group_tts.py'
+      - '.github/workflows/voice-out.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'home/dot_local/bin/executable_voice-out-speak'
+      - 'script/tests/test_voice_out_speak.py'
+      - 'script/tests/voice_group_fixture.py'
+      - 'script/tests/fixtures/voice_group_tts.py'
+      - '.github/workflows/voice-out.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fake-service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: fake TTS／process-group／同 session 取代回歸
+        run: nice -n 19 python3 -m unittest script/tests/test_voice_out_speak.py -v
