@@ -31,6 +31,8 @@ on:
       - 'script/tests/instrument_lifecycle_branches.py'
       - 'script/tests/unicode_compiler_probe.py'
       - 'script/tests/unicode-compiler-case.ps1'
+      - 'script/tests/windows-unicode-compiler-checks.ps1'
+      - 'script/tests/test_native_compiler_contract.py'
       - 'script/tests/compile-lifecycle-regression.ps1'
       - 'script/tests/windows-device-resolver-call.ps1'
       - 'script/tests/windows-device-entry.ps1'
@@ -71,7 +73,7 @@ jobs:
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
             $consumer = 'ad7c3a17ce0d57decb3ad73afd305f2e2973a89e'
-            $phase = 'unicode-compiler-probe'
+            $phase = 'full'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
             $consumer = $env:INPUT_CONSUMER_SHA

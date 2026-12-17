@@ -196,8 +196,83 @@ function Invoke-DeviceEntryCompiler($OutputPath) {
         throw 'Native entry compiler requires Windows PowerShell 5.1 / FullLanguage / .NET Framework; no SDK is installed automatically'
     }
     if (-not $script:DeviceEntryCode) { throw 'Fixed repository CSharp source not supplied by installer' }
-    Add-Type -TypeDefinition $script:DeviceEntryCode -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll') -OutputAssembly $OutputPath -OutputType ConsoleApplication
-    if (-not (Test-Path -LiteralPath $OutputPath -PathType Leaf)) { throw 'Native compiler produced no executable' }
+    # https://github.com/microsoft/referencesource/blob/main/System/compmod/system/codedom/compiler/Executor.cs
+    # https://github.com/microsoft/referencesource/blob/main/System/services/monitoring/system/diagnosticts/Process.cs
+    $runtime = [Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+    $compiler = Join-Path $runtime 'csc.exe'
+    $references = @('System.dll','System.Core.dll','System.Web.Extensions.dll') | ForEach-Object { Join-Path $runtime $_ }
+    foreach ($path in @($OutputPath, $env:TEMP, $env:TMP, $compiler) + $references) {
+        if (-not $path -or $path -match '[\x00-\x1f"<>|?*]' -or
+            $path -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)') {
+            throw 'Unsafe or non-absolute native compiler path'
+        }
+    }
+    if (-not [IO.Directory]::Exists($env:TEMP) -or -not [IO.Directory]::Exists($env:TMP) -or
+        -not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($OutputPath))) { throw 'Compiler directory prerequisite missing' }
+    foreach ($path in @($compiler) + $references) {
+        if (-not [IO.File]::Exists($path)) { throw 'Existing Framework compiler or reference missing; no SDK is installed automatically' }
+    }
+    if ([IO.File]::Exists($OutputPath)) { throw 'Compiler output already exists; refusing overwrite' }
+    $scratch = Join-Path $env:TEMP ('device-entry-compile-' + [Guid]::NewGuid().ToString('N'))
+    $process = $null
+    $success = $false
+    try {
+        $null = [IO.Directory]::CreateDirectory($scratch)
+        $sourceFile = Join-Path $scratch 'source.cs'
+        $responseFile = Join-Path $scratch 'options.rsp'
+        $utf8bom = New-Object Text.UTF8Encoding $true
+        [IO.File]::WriteAllText($sourceFile, $script:DeviceEntryCode, $utf8bom)
+        $arguments = @('/nologo','/target:exe','/debug-','/optimize+','/codepage:65001',('/out:"' + $OutputPath + '"'))
+        foreach ($reference in $references) { $arguments += '/reference:"' + $reference + '"' }
+        $arguments += '"' + $sourceFile + '"'
+        [IO.File]::WriteAllText($responseFile, ($arguments -join "`r`n"), $utf8bom)
+        $start = New-Object Diagnostics.ProcessStartInfo
+        $start.FileName = $compiler
+        $start.Arguments = '/noconfig /fullpaths /utf8output @"' + $responseFile + '"'
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.StandardOutputEncoding = New-Object Text.UTF8Encoding -ArgumentList $false,$true
+        $start.StandardErrorEncoding = New-Object Text.UTF8Encoding -ArgumentList $false,$true
+        $start.EnvironmentVariables['TEMP'] = $env:TEMP
+        $start.EnvironmentVariables['TMP'] = $env:TMP
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $process = [Diagnostics.Process]::Start($start)
+        $process.StandardInput.Close()
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $remaining = [int][Math]::Max(0L, 30000L - $clock.ElapsedMilliseconds)
+        if (-not $process.WaitForExit($remaining)) { throw 'Native compiler timeout (30000ms total)' }
+        $remaining = [int][Math]::Max(0L, 30000L - $clock.ElapsedMilliseconds)
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout,$stderr), $remaining)) {
+            throw 'Native compiler stdio timeout (30000ms total)'
+        }
+        $diagnostic = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) {
+            $diagnostic = $diagnostic.Replace($scratch, '<compiler-temp>').Replace($OutputPath, '<output>').Replace($runtime, '<runtime>')
+            if ($diagnostic.Length -gt 4096) { $diagnostic = $diagnostic.Substring(0,4096) }
+            [Console]::Error.WriteLine('native compiler: ' + $diagnostic)
+            throw ('Native compiler failed: exit=' + $process.ExitCode)
+        }
+        if (-not [IO.File]::Exists($OutputPath)) { throw 'Native compiler produced no executable' }
+        $success = $true
+    } finally {
+        if ($process) {
+            try {
+                if (-not $process.HasExited) {
+                    try { $process.Kill() }
+                    catch { if (-not $process.WaitForExit(5000)) { throw } }
+                    if (-not $process.WaitForExit(5000)) { throw 'Owned compiler cleanup timeout' }
+                }
+            } finally { $process.Dispose() }
+        }
+        if (-not $success -and [IO.File]::Exists($OutputPath)) { [IO.File]::Delete($OutputPath) }
+        if ([IO.File]::Exists((Join-Path $scratch 'source.cs'))) { [IO.File]::Delete((Join-Path $scratch 'source.cs')) }
+        if ([IO.File]::Exists((Join-Path $scratch 'options.rsp'))) { [IO.File]::Delete((Join-Path $scratch 'options.rsp')) }
+        if ([IO.Directory]::Exists($scratch)) { [IO.Directory]::Delete($scratch) }
+    }
 }
 function Invoke-DeviceEntryProbe($Executable, $Argument) {
     $start = New-Object Diagnostics.ProcessStartInfo

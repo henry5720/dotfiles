@@ -159,6 +159,9 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
             if any(r['result'] != 'PASS' for r in results):
                 raise RuntimeError('Compiler matrix has FAIL; Unicode TEMP support not established')
             return
+        matrix = check_compiler_matrix(run,args.dotfiles,
+                   str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'),env,root,cwd)
+        assert all(row['result']=='PASS' for row in matrix), matrix
         for tool, version in ((args.opencode, "2.5.1"), (args.skillshare, "0.38.6"), (args.uv, "0.13.16")):
             identity = run([str(tool), "--version"], env, cwd)
             assert version in identity["stdout"] + identity["stderr"], identity
@@ -221,6 +224,9 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
                        str(args.dotfiles / 'script/tests/windows-device-installer-checks.ps1'),
                        '-Uv', str(args.uv), '-SourceRoot', str(source), '-Entries', entry]
         run(checks_args, env, cwd)
+        run([powershell,'-NoProfile','-NonInteractive','-File',
+             str(args.dotfiles / 'script/tests/windows-unicode-compiler-checks.ps1'),
+             '-Uv',str(args.uv),'-SourceRoot',str(source)],env,cwd,timeout=80)
         requirements = source / 'skills/remote-access/scripts/requirements-mcp.txt'
         original_requirements = requirements.read_bytes()
         try:

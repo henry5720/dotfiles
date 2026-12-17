@@ -44,7 +44,8 @@ class WindowsDeviceEntryRenderTest(unittest.TestCase):
         encoded = re.search(r"\$script:DeviceEntryCode = T '([^']+)'", out).group(1)
         fixed = (ROOT / 'home/.chezmoitemplates/windows-device-launcher.cs').read_bytes()
         self.assertEqual(base64.b64decode(encoded), fixed)
-        self.assertIn('Add-Type -TypeDefinition $script:DeviceEntryCode', out)
+        self.assertIn('[IO.File]::WriteAllText($sourceFile, $script:DeviceEntryCode, $utf8bom)', out)
+        self.assertIn("$start.FileName = $compiler", out)
         self.assertNotIn('mcp==', out)
         self.assertNotIn('PyYAML==', out)
 

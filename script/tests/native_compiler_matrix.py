@@ -26,6 +26,7 @@ def check_compiler_matrix(run, dotfiles, powershell, env, root, cwd):
             scratch = parent / name
             scratch.mkdir()
             try:
+                output = scratch / '入口 output.exe'
                 child_env = {**env, 'TEMP': str(scratch), 'TMP': str(scratch)}
                 case = run([powershell, '-NoProfile', '-NonInteractive', '-File',
                             str(dotfiles / 'script/tests/windows-device-compiler-case.ps1'),
@@ -38,8 +39,8 @@ def check_compiler_matrix(run, dotfiles, powershell, env, root, cwd):
                 results.append(data)
                 print('COMPILER_MATRIX_CASE=' + json.dumps(data, ensure_ascii=True), flush=True)
             finally:
-                shutil.rmtree(scratch)
                 output.unlink(missing_ok=True)
+                shutil.rmtree(scratch)
         identity = lambda r: tuple(r[k] for k in ('producer', 'source_sha256', 'powershell', 'clr',
                                                  'compiler_sha256', 'compiler_file_version', 'acl_sha256'))
         assert len({identity(row) for row in results}) == 1, 'Compiler/source/ACL identity drift'
