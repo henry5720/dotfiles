@@ -36,5 +36,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           git -C dotfiles rev-parse HEAD
           git -C consumer rev-parse HEAD
+          python -m unittest discover -s dotfiles/script/tests -p test_windows_cua_launcher_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw "CUA fixture self-test exit=$LASTEXITCODE" }
           python dotfiles/script/tests/windows_cua_launcher_fixture.py --source consumer
           if ($LASTEXITCODE -ne 0) { throw "CUA launcher fixture exit=$LASTEXITCODE" }
