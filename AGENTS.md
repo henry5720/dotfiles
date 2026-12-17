@@ -95,7 +95,8 @@ macOS 沒有容器,改由 GitHub Actions 的 `.github/workflows/macos.yml` 在 m
 (`script/tests/container.sh` 的 `make_fixtures`)。改 agent-config 這兩支腳本時,`AGENT_CONFIG_DIR` 指到自己的 worktree。
 檢查清單與環境變數(`E2E_TAG`、`E2E_KEEP`、`AGENT_CONFIG_DIR`)寫在腳本開頭。要驗證從零安裝就跑 e2e,**不要拿自己的家目錄 `chezmoi init` 來試**。
 
-改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、config 樣板的 windows 分支)時,照 [`docs/agents/verification.md`](docs/agents/verification.md#windows-實機清單) 驗:Linux 上的單元測試、Windows CI、實機清單。
+準備合併或安排部署時，先讀 [`docs/agents/verification.md`](docs/agents/verification.md#合併前先選驗證項目) 的 gate 與後補條件；merge 不授權 sync／apply。
+改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、config 樣板的 windows 分支)時，跑相關單元測試與 Windows CI，依該文件[實機清單](docs/agents/verification.md#windows-實機清單)選與改動相關的項目。
 
 照 spec 做(`/implement-spec`)時,每張 ticket 跑什麼、integration 分支併完後跑什麼,見 [`docs/agents/verification.md`](docs/agents/verification.md#照-spec-做implement-spec)。
 不要在自己日常用的主機 apply 測試分支;那台的 `chezmoi diff` 只看、不套用。
