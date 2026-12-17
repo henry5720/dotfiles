@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +15,12 @@ import windows_cua_launcher_fixture as fixture
 
 
 class CuaFixtureTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.requirements = Path(scratch.name) / "requirements.txt"
+        self.requirements.write_text("", encoding="ascii")
+
     def test_generated_scripts_parse(self):
         ast.parse(fixture.UV)
         ast.parse(fixture.ENTRY)
@@ -50,11 +57,25 @@ class CuaFixtureTest(unittest.TestCase):
     def test_uv_standin_keeps_entry_and_tail(self):
         tail = ["", "空白 雪", 'a"b', "trailing\\", "&|%!"]
         args = ["run", "--quiet", "--no-project", "--python", ">=3.11", "--with-requirements",
-                "requirements.txt", "python", "-B", "entry", *tail]
-        with patch.object(sys, "argv", args), patch.dict(os.environ, FIXTURE_REQUIREMENTS="requirements.txt"):
+                str(self.requirements), "python", "-B", "entry", *tail]
+        # 同一檔案的另一種拼法可接受；Windows TEMP 常有 8.3 路徑。
+        alias = str(self.requirements.parent) + os.sep + "." + os.sep + self.requirements.name
+        with patch.object(sys, "argv", args), patch.dict(os.environ, FIXTURE_REQUIREMENTS=alias):
             with patch("os.execv") as execute:
                 exec(fixture.UV, {})
                 execute.assert_called_once_with(sys.executable, [sys.executable, "-B", "entry", *tail])
+
+    def test_uv_standin_rejects_different_requirements_file(self):
+        other = self.requirements.with_name("foreign.txt")
+        other.write_text("", encoding="ascii")
+        args = ["run", "--quiet", "--no-project", "--python", ">=3.11", "--with-requirements",
+                str(other), "python", "-B", "entry"]
+        with patch.object(sys, "argv", args), patch.dict(
+                os.environ, FIXTURE_REQUIREMENTS=str(self.requirements)):
+            with patch("os.execv") as execute:
+                with self.assertRaises(AssertionError):
+                    exec(fixture.UV, {})
+                execute.assert_not_called()
 
     def test_uv_standin_rejects_different_contract(self):
         with patch.object(sys, "argv", ["run", "--unexpected"]), patch.dict(

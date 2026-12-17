@@ -15,9 +15,12 @@ from windows_process_job import WindowsProcessJob
 CONSUMER = "8f6dd8939bd5e1ade8bb9e3b5de7349501d8e989"
 
 # python.exe 只在此 scratch 充當 uv stand-in；不下載依賴、不讀真入口或配置。
+# .NET Absolute/GetFullPath 與 Python TEMP 可分別使用長路徑、8.3 短路徑；
+# requirements 仍須為同一個 scratch 檔案，不因字串拼法不同而拒絕。
 UV = '''import os,sys
-assert sys.argv[1:7]==["--quiet","--no-project","--python",">=3.11","--with-requirements",os.environ["FIXTURE_REQUIREMENTS"]]
-assert sys.argv[7:9]==["python","-B"]
+assert sys.argv[1:6]==["--quiet","--no-project","--python",">=3.11","--with-requirements"],sys.argv[1:6]
+assert os.path.samefile(sys.argv[6],os.environ["FIXTURE_REQUIREMENTS"]),(sys.argv[6],os.environ["FIXTURE_REQUIREMENTS"])
+assert sys.argv[7:9]==["python","-B"],sys.argv[7:9]
 os.execv(sys.executable,[sys.executable,"-B",*sys.argv[9:]])
 '''
 
