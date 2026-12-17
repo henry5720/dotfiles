@@ -64,7 +64,11 @@
 {{-   end -}}
 {{-   $r := dict "method" "" -}}
 {{-   if ne $state "unsupported" -}}
-{{-     $r = includeTemplate "tool-install-pick" (merge (dict "name" $name "spec" $spec) $pickArgs) | fromJson -}}
+{{- /*     template 重用本次 resolver 已 parse 的內部 define;每次給獨立 out,不快取環境或判斷。
+           includeTemplate 自己的 parse 範圍看不到其他檔的 define,所以 picker 跟 resolver 放同一檔。
+           官方做法:https://www.chezmoi.io/user-guide/templating/#using-chezmoitemplates
+           includeTemplate 每次會再 parse,內迴圈不需要經 JSON 字串來回。 */ -}}
+{{-     template "tool-install-pick" (merge (dict "name" $name "spec" $spec "out" $r) $pickArgs) -}}
 {{- /*     都用不了:原因只在要解釋時寫成規則(spec #315)。沒有這個 OS 的裝法是事實,原因固定、不用另寫;
            有這個 OS 的裝法卻都用不了,表上要有規則說為什麼(測試擋),所以前一句不會出現在選單上 */ -}}
 {{-     if not $r.method -}}
@@ -101,7 +105,8 @@
 {{-   $deps := dict -}}
 {{-   $picked := list $entry -}}
 {{-   range $dep, $dspec := (get $spec "deps" | default dict) -}}
-{{-     $d := includeTemplate "tool-install-pick" (merge (dict "name" $dep "spec" $dspec) $pickArgs) | fromJson -}}
+{{-     $d := dict "method" "" -}}
+{{-     template "tool-install-pick" (merge (dict "name" $dep "spec" $dspec "out" $d) $pickArgs) -}}
 {{-     $_ := set $d "state" (ternary "ok" "unsupported" (ne $d.method "")) -}}
 {{-     $_ := set $deps $dep $d -}}
 {{-     if $d.method }}{{ $picked = append $picked $d }}{{ end -}}
@@ -119,3 +124,49 @@
 {{- end -}}
 
 {{- merge $out (dict "env" $envs "tools" $tools "lists" $lists) | toJson -}}
+
+{{- define "tool-install-pick" -}}
+{{- /* tool-install 的內部步驟:一個工具(或依賴套件)在這台走哪個裝法。別的樣板不要直接用,用 tool-install 的結果。
+       輸入(dict):name 工具或依賴套件的名字、spec 表上那一筆、table 整張表(toolTable)、os、have 這台有的環境條件(root、debian、amd64 → true)、
+                   own mise 自己的目錄(system 裝法排除它)、out 呼叫者每次新建的 dict(method 初值為空)。
+       不輸出文字,把結果寫進 out:用得了 → {"method": 裝法, 再加那個裝法的資料(見 tool-install 開頭)};
+                 一個都用不了 → {"method": ""}。原因不在這裡組(表的 rules,或 tool-install 第 2 步的固定原因,#335)。
+       裝法能不能用的規則寫在 .chezmoidata/tool-table.yaml 的「3. 裝法能不能用」。 */ -}}
+{{- $spec := .spec -}}
+{{- $os := .os -}}
+{{- $kind := ternary "ps1" "sh" (eq $os "windows") -}}{{- /* official 用哪一份 installer */ -}}
+{{- $order := dig "install" $os list $spec -}}
+{{- $out := .out -}}
+{{- range $m := $order -}}
+{{-   $needs := dig $m "needs" list $.table.methods -}}
+{{-   if has $m (list "official" "script") }}{{ $needs = concat $needs (dig $m "needs" list $spec) }}{{ end -}}
+{{-   $no := false -}}
+{{-   range $needs -}}
+{{-     if not (hasKey $.have .) }}{{ $no = true }}{{ end -}}
+{{-   end -}}
+{{-   if not $no -}}
+{{-     if eq $m "system" -}}
+{{-       $p := lookPath (default $.name (dig "cmd" "" $spec)) -}}
+{{-       if or (not $p) (hasPrefix $.own $p) }}{{ $no = true }}{{ end -}}
+{{-     else if eq $m "official" -}}
+{{-       if not (dig "official" $kind "url" "" $spec) }}{{ $no = true }}{{ end -}}
+{{-     end -}}
+{{-   end -}}
+{{-   if $no }}{{ continue }}{{ end -}}
+{{-   $_ := set $out "method" $m -}}
+{{-   if has $m (list "apt" "pkg" "brew" "cask" "winget") -}}
+{{-     $_ := set $out "packages" (get $spec $m) -}}
+{{-   else if eq $m "mise" -}}
+{{-     $mise := get $spec "mise" -}}
+{{-     if not (hasKey $mise "tool") }}{{ $mise = get $mise $os }}{{ end -}}{{- /* 各 OS 不同時照 OS 分(表的「1. 欄位」) */ -}}
+{{-     $_ := set $out "mise" (dict "tool" $mise.tool "version" (dig "version" "latest" $mise) "options" (dig "options" dict $mise)) -}}
+{{-   else if eq $m "official" -}}
+{{-     $_ := set $out "official" (merge (dict "kind" $kind) (dig "official" $kind dict $spec)) -}}
+{{-   else if eq $m "script" -}}
+{{-     $_ := set $out "script" (dig "script" "name" "" $spec) -}}
+{{-   else if eq $m "deb" -}}
+{{-     $_ := set $out "deb" (get $spec "deb") -}}
+{{-   end -}}
+{{-   break -}}
+{{- end -}}
+{{- end -}}
