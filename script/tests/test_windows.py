@@ -998,14 +998,21 @@ class WindowsDeployTest(unittest.TestCase):
                 if not want: self.assertEqual(out.strip(), "")
 
     def test_windows_ps1_scripts_drop_pwsh7_module_paths_first(self):
-        # chezmoi 從 pwsh 7 跑時,5.1 繼承 pwsh 7 的 PSModulePath,Get-FileHash、Expand-Archive 載不到(#345,
-        # Windows runner 實測)。每支 .ps1 第一行可執行的程式就要把它們拿掉
+        # 通用入口驗固定宣告，不解析任意 param；首 executable 語意另由專用 AST gate 驗。
+        declaration = [
+            'param([scriptblock]$ReadRegisteredPath = {',
+            "    [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+            '})',
+        ]
         for path in sorted(SCRIPTS.glob("*.ps1.tmpl")):
             with self.subTest(path=path.name):
                 out = self.render(path, sorted(WINDOWS_FULL) + ["code-server", "zsh"])
                 code = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
-                if not code: continue  # 渲染成空的(set-mcp-env 沒帶 key)chezmoi 不跑
-                self.assertIn("$env:PSModulePath", code[0])
+                if not code: continue
+                if path.name == "run_after_zy-device-entry.ps1.tmpl":
+                    self.assertEqual(code[:3], declaration)
+                    code = code[3:]
+                self.assertRegex(code[0], r"^\$env:PSModulePath\s*=")
 
     def test_windows_creates_empty_gitconfig_only_when_missing(self):
         # Windows 部署 ~/.config/git/config 但不部署 .gitconfig(#412):沒有 ~/.gitconfig 時 git config --global
