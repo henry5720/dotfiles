@@ -1,5 +1,8 @@
 """只驗 scratch 腳本與 uv stand-in；不把這些測試當作 Windows 程序生命週期證據。"""
 import ast
+import contextlib
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,6 +19,33 @@ class CuaFixtureTest(unittest.TestCase):
         ast.parse(fixture.ENTRY)
         self.assertTrue(fixture.UV.isascii())
         self.assertTrue(fixture.ENTRY.isascii())
+
+    def test_early_exit_reports_only_bounded_child_output(self):
+        from unittest.mock import Mock
+        child = Mock()
+        child.poll.return_value = 37
+        child.returncode = 37
+        child.communicate.return_value = ("x" * 10000, "fixture error")
+        missing = Mock()
+        missing.exists.return_value = False
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            with self.assertRaisesRegex(RuntimeError, "exited before"):
+                fixture.await_ready(missing, child)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report, {"phase": "early-exit", "exit": 37,
+                                  "stdout": "x" * 8192, "stderr": "fixture error"})
+        child.communicate.assert_called_once_with(timeout=5)
+
+    def test_early_exit_pipe_timeout_is_bounded(self):
+        from unittest.mock import Mock
+        child = Mock()
+        child.poll.return_value = 37
+        child.communicate.side_effect = subprocess.TimeoutExpired("fixture", 5)
+        missing = Mock()
+        missing.exists.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "inherited pipes open"):
+            fixture.await_ready(missing, child)
 
     def test_uv_standin_keeps_entry_and_tail(self):
         tail = ["", "空白 雪", 'a"b', "trailing\\", "&|%!"]

@@ -74,6 +74,14 @@ def await_ready(path, process):
             except (ValueError, KeyError):
                 pass  # 完整 JSON 才算 ready，不把檔案建立當作內容已寫完。
         if process.poll() is not None:
+            # 只擷取 scratch fake entry 的 pipe，不輸出環境或其他程序資訊。
+            # launcher 已退出仍可能有後代持 pipe，因此讀取也必須有期限。
+            try:
+                stdout, stderr = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Fixture early exit left inherited pipes open") from None
+            print(json.dumps({"phase": "early-exit", "exit": process.returncode,
+                              "stdout": stdout[-8192:], "stderr": stderr[-8192:]}), flush=True)
             raise RuntimeError("Fixture entry exited before suspended-launch ownership was recorded")
         time.sleep(0.02)
     raise TimeoutError("Fixture adapter did not launch its harmless child")
@@ -181,6 +189,7 @@ def main():
         finally:
             job.terminate()
             job.close()
+            print("FIXTURE_CLEANUP=owned_job_empty", flush=True)
     if failures:
         raise AssertionError("Local CUA fixture lost committed service: " + ", ".join(failures))
 
