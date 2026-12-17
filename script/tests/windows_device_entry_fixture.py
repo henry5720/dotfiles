@@ -16,6 +16,7 @@ from native_compiler_matrix import check_compiler_matrix
 from native_resolver_checks import check_resolver
 from native_job_limit_prototype import prototype
 from native_lifecycle_regression import regression
+from unicode_compiler_probe import probe_compiler
 from native_launcher_checks import check_launcher, check_real_cli, check_gateway_bytes
 
 JOB = None
@@ -65,6 +66,7 @@ def main():
     parser.add_argument('--compiler-matrix-only', action='store_true')
     parser.add_argument('--job-limit-prototype-only', action='store_true')
     parser.add_argument('--lifecycle-regression-only', action='store_true')
+    parser.add_argument('--unicode-compiler-probe-only', action='store_true')
     args = parser.parse_args()
     root = args.root.resolve()
     assert os.name == "nt", "Native Windows only; no POSIX substitution"
@@ -137,6 +139,10 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         "targets": {}, "mcp": {"targets": ["opencode"]}}), encoding="utf-8")
     JOB = WindowsProcessJob()
     try:
+        if args.unicode_compiler_probe_only:
+            powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
+            probe_compiler(run,powershell,args,root,env,cwd,source)
+            return
         if args.lifecycle_regression_only:
             powershell = str(Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
             regression(JOB, run, powershell, args.dotfiles, root, source, args.uv, args.git, env, cwd)

@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Source, [Parameter(Mandatory=$true)][string]$Dotfiles, [switch]$CompilerMatrixOnly, [switch]$JobLimitPrototypeOnly, [switch]$LifecycleRegressionOnly)
+﻿param([Parameter(Mandatory=$true)][string]$Source, [Parameter(Mandatory=$true)][string]$Dotfiles, [switch]$CompilerMatrixOnly, [switch]$JobLimitPrototypeOnly, [switch]$LifecycleRegressionOnly, [switch]$UnicodeCompilerProbeOnly)
 # 只在 TEMP 下載官方 standalone 工具；不呼叫 installer、不改 PATH 登錄檔或日常設定。
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP ('device-entry-' + [Guid]::NewGuid().ToString('N'))
@@ -50,7 +50,7 @@ $env:UV_PYTHON_DOWNLOADS = 'never'
 $req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'
 if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source requirements; do not use the old base SHA' }
 $gitExe = @(Get-Command git.exe -CommandType Application -ErrorAction Stop)[0].Source
-if ($LifecycleRegressionOnly -or (-not $CompilerMatrixOnly -and -not $JobLimitPrototypeOnly)) {
+if ($LifecycleRegressionOnly -or (-not $CompilerMatrixOnly -and -not $JobLimitPrototypeOnly -and -not $UnicodeCompilerProbeOnly)) {
     $old = Join-Path $root 'lifecycle-old-fixed.cs'
     Invoke-WebRequest 'https://raw.githubusercontent.com/henry5720/dotfiles/9208f5c345d3b50dd0d7276542f9b4f067557af6/home/.chezmoitemplates/windows-device-launcher.cs' -OutFile $old
     if ((Get-FileHash $old -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'af2efcc097fa94748331a3df621b4cd448d1ee719b24a9f88ff391e1d0682603') { throw 'Fixed regression source digest mismatch' }
@@ -59,5 +59,6 @@ $phaseArgs = @()
 if ($CompilerMatrixOnly) { $phaseArgs += '--compiler-matrix-only' }
 if ($JobLimitPrototypeOnly) { $phaseArgs += '--job-limit-prototype-only' }
 if ($LifecycleRegressionOnly) { $phaseArgs += '--lifecycle-regression-only' }
+if ($UnicodeCompilerProbeOnly) { $phaseArgs += '--unicode-compiler-probe-only' }
 & $uv run --quiet --no-project --python '>=3.11' --with-requirements $req python -B (Join-Path $Dotfiles 'script\tests\windows_device_entry_fixture.py') --source $Source --dotfiles $Dotfiles --root $root --uv $uv --opencode $oc --skillshare $ss --chezmoi $cm --mise $mise --git $gitExe @phaseArgs
 exit $LASTEXITCODE
