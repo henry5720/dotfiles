@@ -56,7 +56,7 @@ runner 測不到、一定要實機的情況(說明在 workflow 開頭):runner �
 | 2 | 改到 Documents／PowerShell profile 路徑 | `[Environment]::GetFolderPath('MyDocuments') -eq "$HOME\Documents"` | `True` | ✅ |
 | 3 | 改到 shell／profile／提示列或其依賴 | 開 `pwsh`、`powershell`;再跑 `pwsh -c 'echo hi'` | 開 shell 印 fastfetch、提示列是 starship、沒有紅字、有 `z`;`pwsh -c` 只印 `hi` | ◐ 只驗 `-c` 只印 `hi`、找得到 starship |
 | 4 | 改到執行政策或受其限制的腳本入口 | `Get-ExecutionPolicy -List` | 第一個不是 `Undefined` 的是 `RemoteSigned`、`Unrestricted` 或 `Bypass` | |
-| 5 | 改到 Terminal／字型或相關 shell 選擇 | 開 Windows Terminal;設定 UI 存一次後 `chezmoi diff` | default 符合該 PR 的 Core 選擇規則，以實際 shell 查版本、不由 metadata 保證版本 7；starship 圖示不是方框;diff 只剩 `zz-install-failed-summary.ps1`(每次 apply 都跑的 run_after_) | |
+| 5 | 改到 Terminal／字型或相關 shell 選擇 | 開 Windows Terminal;設定 UI 存一次後 `chezmoi diff` | default 符合 Core 選擇規則（有效舊 default 保留原拼法），以實際 shell 查版本、不由 metadata 保證版本 7；starship 圖示不是方框;diff 只剩 `zz-install-failed-summary.ps1`(每次 apply 都跑的 run_after_) | |
 | 6 | 改到 `.wslconfig` | `wsl --shutdown` 後在 WSL 跑 `nproc`、`free -g`、`wslinfo --networking-mode` | 跟 `.wslconfig` 一致 | |
 | 7 | 改到 config 樣板、選裝工具表的 `rules`、選單 | `chezmoi init --prompt`(或 `tools`) | 出用途與選單,Windows 裝不了的標原因;git 身分不問;home repo 的位置沒存過才問;結束後 `chezmoi diff` 只剩 `zz-install-failed-summary.ps1` | ◐ 只驗不互動的 init |
 | 8 | 改到 `.ps1` 腳本、`packages.yaml`、選裝工具表的 Windows 裝法、`mise-tools` | `chezmoi apply` 後 `mise ls`、`winget list --id <id> --exact` | 腳本沒有紅字、不會停在一半;勾的 CLI 在 `mise ls`、勾的 app 在 `winget list`;勾了裝不了的工具時最後列出略過與原因;裝失敗時 apply 照樣跑完、最後列在「這次裝失敗」,修好後再 apply 會重跑、不再列出 | ✅ |
