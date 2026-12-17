@@ -34,6 +34,16 @@
 
 PR475 是已獲准的個案；本節一般流程需經此文件 PR review 與 merge 才生效，不回溯改寫既有驗收證據或替其他 PR 自動解除 gate。
 
+## Windows CI gate 的專用 PowerShell 測試
+
+通用 `python3 -m unittest discover -s script/tests` 只收 `test_windows_ci_gate.py` 的跨平台靜態契約；這份測試不要求 PowerShell。三個真 PowerShell 測例放在 `windows_ci_gate_runtime.py`，不能把未執行算成通用測試通過：Windows workflow 會強制執行以下專用入口，連同靜態測試共四測，缺少 PowerShell 或 Python 時 CI 必須失敗，不自動安裝 runtime。
+
+```powershell
+python script/tests/windows_ci_gate_runtime.py
+```
+
+前提是 Python 3 與 `pwsh`（或 Windows PowerShell）已安裝、可從 PATH 找到。Linux 上若已有自行驗證過的 portable PowerShell，可用 `POWERSHELL_TEST_EXE=/絕對路徑/pwsh python3 script/tests/windows_ci_gate_runtime.py` 明確指定；缺 runtime 時專用入口 exit 2，不 skip。這是 CI 的 status／metadata 契約測試，不會連 desktop 或執行 production installer。
+
 ## Windows 實機清單
 
 Windows 沒有容器可以跑 e2e。改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、

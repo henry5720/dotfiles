@@ -2,6 +2,7 @@
 
 一台機器上有個服務在聽某個 port，要讓別人、agent 或自己的另一台裝置連進來。
 控制端的私人服務配置由 dotfiles 加密部署，見 [部署私人配置](configuration.md)。工具與公開範例留在 agent-config，兩份配置不合併。
+控制端更新後找不到 command 或要啟用本機 MCP 時，見 [device-access 原生入口與遷移](native-entry.md)。
 
 這份只講**連線**；每個服務自己的事（port、驗證、人看什麼、agent 接什麼、用完收什麼）寫在服務卡：
 
