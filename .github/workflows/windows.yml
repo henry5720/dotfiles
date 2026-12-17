@@ -65,6 +65,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: PowerShell CI gate 專用測試（缺 runtime 必須失敗）
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:POWERSHELL_TEST_EXE = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          python script/tests/windows_ci_gate_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 1. 放好 source:跟 macos.yml 同一招,chezmoi init 看到 source 已經在就不 clone,測的是這個 PR 的內容
       - name: 放好 source
         run: |
