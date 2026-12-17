@@ -1,0 +1,40 @@
+name: Windows CUA launcher regression
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-cua-launcher.yml'
+      - 'home/.chezmoitemplates/windows-device-launcher.cs'
+      - 'script/tests/windows_cua_launcher_fixture.py'
+      - 'script/tests/test_windows_cua_launcher_fixture.py'
+      - 'script/tests/windows_process_job.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-cua-lifetime:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          path: dotfiles
+      - uses: actions/checkout@v5
+        with:
+          repository: henry5720/agent-config
+          ref: 8f6dd8939bd5e1ade8bb9e3b5de7349501d8e989
+          persist-credentials: false
+          path: consumer
+          sparse-checkout: skills/remote-access/scripts
+      - name: 固定 adapter 與真 launcher 的無功能子程序生命週期
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git -C dotfiles rev-parse HEAD
+          git -C consumer rev-parse HEAD
+          python dotfiles/script/tests/windows_cua_launcher_fixture.py --source consumer
+          if ($LASTEXITCODE -ne 0) { throw "CUA launcher fixture exit=$LASTEXITCODE" }
