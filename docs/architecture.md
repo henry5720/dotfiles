@@ -4,6 +4,20 @@
 改 repo 的規則（檔名前綴、秘密、驗證方式（含容器 e2e）、issue 流程）看 [`AGENTS.md`](../AGENTS.md)；
 某個決定當時的理由看 [`adr/`](adr/)；`docs/superpowers/`、[`research/`](research/) 是當時的 spec、plan 與研究紀錄，不是現行文件。
 
+## 新工具怎麼整合
+
+人不裝 AI client 也要能完成同一件事。先試官方指令，再看現有工具能否組合；每次組合都不同就手動選，不先寫成框架。
+
+```text
+dotfiles → 安裝工具、配置環境、提供共用任務 ─┬→ 人直接操作
+                                           └→ agent 使用相同工具
+agent-config → Skillshare 分發 skills、規則與 MCP 設定 ─→ agent 判斷何時使用
+```
+
+例如連到遠端網站，偶爾用一次就直接做 SSH 轉發。若每次都要啟動網站、等候就緒、轉發、收尾，才考慮
+[全域 mise Task](tools/mise.md)。網站若原本就在跑，本次只收轉發。個別專案的建置與測試仍留在該專案。
+取捨見 [ADR 0008](adr/0008-reuse-official-tools.md)。下方的裝置入口是既有部署，不代表新工具也要加一層 CLI。
+
 ## repo 結構
 
 ```text
