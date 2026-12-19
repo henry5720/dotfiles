@@ -55,6 +55,7 @@ chezmoi edit-config && chezmoi apply   # 改 API key、密碼、Git 身分
 | [Windows 主機](docs/how-to/windows.md) | Windows 上的 chezmoi 部署什麼、裝了哪些工具、PowerShell 怎麼用、Documents 移出 OneDrive |
 | [Windows 上的 skill](docs/how-to/windows-skills.md) | agent-config 的 skill 哪些在 Windows 不能用、卡在哪 |
 | [WSL 網路](docs/how-to/windows.md#wsl-網路mirrored-與-nat-portproxy) | mirrored 模式、NAT 時的 port 轉發 |
+| [Orca 接 WSL 的 repo](docs/how-to/orca-wsl.md) | Windows 裝的 Orca 開 WSL 的 terminal 和 agent、worktree 建在 WSL |
 | [Hyper-V](docs/how-to/hyper-v.md) | 在 Windows 上開一台 Windows VM：建 VM、不登入微軟帳號、NAT 與橋接、主機傳檔進 VM |
 | [Oracle VPS](docs/how-to/oracle-vps.md) | 判斷某台 Oracle 主機是哪個帳號（tenancy）的、哪些不能動 |
 
@@ -64,7 +65,7 @@ chezmoi edit-config && chezmoi apply   # 改 API key、密碼、Git 身分
 |---|---|
 | [架構〈AI agent 環境：誰管什麼〉](docs/architecture.md#ai-agent-環境誰管什麼) | 改規則、skill、MCP、plugin 前，先看該去哪改 |
 
-mise、earlyoom、herdr、opencode、codegraph、playwright-cli、WakaTime、ai-profile 這些單一工具的文件，從[工具一覽](docs/tools.md)連過去。
+mise、earlyoom、herdr、Orca、opencode、codegraph、playwright-cli、WakaTime、ai-profile 這些單一工具的文件，從[工具一覽](docs/tools.md)連過去。
 
 **連線與分享**
 
