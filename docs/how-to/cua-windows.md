@@ -3,6 +3,7 @@
 只用官方 `cua-driver` 指令，在登入中的 Windows 桌面起、查、停 [Cua Driver](https://cua.ai/docs/cua-driver)，不經 `remote-access`／`device-access` 的自製 launcher。
 下面的指令與結果是 2026-12-19 在 desktop、laptop 上用 Cua Driver 0.73.7 實測的（本機：[dotfiles #491](https://github.com/henry5720/dotfiles/issues/491)；Linux 遠端：[dotfiles #492](https://github.com/henry5720/dotfiles/issues/492)；mise 任務：[dotfiles #493](https://github.com/henry5720/dotfiles/issues/493)）。
 常用的兩件事已經包成 mise 全域任務，見[〈用 mise 任務〉](#用-mise-任務)；其餘直接用官方指令。
+跟 `remote-access`／`device-access` 舊入口的對照、哪些標了 Deprecated、怎麼退回，見[〈新舊入口對照〉](#新舊入口對照)。
 
 ## 先確認
 
@@ -122,6 +123,44 @@ Driver 被別的程式關掉（實測用 `Stop-Process -Force` 模擬）後，`s
 3. 上面的 SSH MCP 指令能完成 `initialize` 和一次 `tools/call`。
 
 起 Driver 仍要在桌面 session（SSH 的 `serve` 被官方拒絕，跟 #4957 無關），所以即使改走 SSH MCP，「起」還是經 herdr，或由擁有人決定開[登入自啟](#登入自啟)。
+
+## 新舊入口對照
+
+舊入口是 agent-config 裡 skill 附帶的 `remote-access`、`device-access` CLI。兩邊起的都是同一支官方 `cua-driver`，差在怎麼叫到它。
+2026-12-19 判定（[dotfiles #494](https://github.com/henry5720/dotfiles/issues/494)）：Windows 本機的舊入口已經有替代，標 Deprecated；從 Linux 的舊入口因為 `call` 還沒有替代，整組保留。
+Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然能用；正式移除另開 ticket。
+
+| 在哪裡 | 動作 | 新入口（先用） | 舊入口 | 舊入口狀態 |
+|---|---|---|---|---|
+| 任何一台 | 找有哪些操作 | `mise -C $HOME tasks ls --global --json` | `device-access devices`（離線名錄，不只 CUA） | 保留 |
+| Windows 桌面 | 起 | `mise -C $HOME run cua:up` | `device-access up cua --local`（`remote-access` 同名） | Deprecated |
+| Windows 桌面 | 查、停、用 | 官方 `cua-driver status`、`stop --expected-pid <PID>`、`call` | `device-access ps\|down\|call cua --local` | Deprecated |
+| Linux | 起、查、停 | `mise -C $HOME run cua:remote <host> up\|ps\|down <PID>` | `remote-access up\|ps\|down cua <host>` | 保留：舊 `call` 要先用舊 `up` |
+| Linux | `call`（視窗清單、點擊、截圖） | 沒有一行指令：照[〈從 Linux 遠端用（經 herdr）〉](#從-linux-遠端用經-herdr)手動 | `remote-access call cua <host> <tool> '<json>' [--screenshot <檔>]`（`device-access` 同名） | 保留：沒有替代 |
+
+能力和限制的差別：
+
+| 項目 | 新入口 | 舊入口 |
+|---|---|---|
+| 要什麼才能用 | chezmoi 部署的 mise 任務；遠端那台的 herdr | agent-config 的 skill；私人 `services.yaml` 裡的 `cua`（本機還要 `cua.local_windows: true`）；遠端那台的 herdr |
+| 遠端那台的 herdr workspace | 每次開 `cua-up`／`cua-ps`／`cua-down`，跑完就關 | `remote-access-cua` 一直開著，`down` 才關 |
+| 查狀態 | 官方 `status`：在不在跑、PID | 只跑 `health_report` 的 3 項，印分類 |
+| 停 | 只停 PID 對得上的那個，PID 由 `up` 印出 | 只停自己紀錄裡的那個，不用記 PID |
+| 截圖回到 Linux | 自己 `scp` | `call --screenshot <檔>` 直接存到 Linux |
+| 從原生 Windows 的 launcher 起 | 不經 launcher，`cua:up` 結束後 Driver 還在（實測） | `up cua --local` 經 launcher 起，launcher 結束時可能把 Driver 一起清掉（[dotfiles #486](https://github.com/henry5720/dotfiles/issues/486)，CI 重現） |
+
+兩條入口不要混著停：新入口 `down <PID>` 會停掉 PID 對得上的 Driver，不管是誰起的；舊入口 `down` 只停自己紀錄裡的，新入口起的它不會停。換入口前，先用起它的那條入口停掉。
+
+實際使用結果：desktop 本機和 Linux → desktop 都實測過（見[〈實測結果〉](#實測結果2026-12-19)）；laptop 照擁有人的決定採用 desktop 的結果，只做過只讀的 `ps`。
+
+### 退回舊入口
+
+舊指令都還在、行為沒變，直接用就好（要那台已部署 agent-config 的 skill 和私人 `services.yaml`）。要讓人和 agent 回到舊入口優先：
+
+| repo | 改了哪裡 | 怎麼退 |
+|---|---|---|
+| dotfiles | `home/dot_config/mise/conf.d/tasks.toml` 的〈2. cua〉段（[#493](https://github.com/henry5720/dotfiles/issues/493)）；這份文件（#491～#494） | 刪掉那段任務再 `chezmoi apply`；已經起的 Driver 不受影響 |
+| agent-config | `skills/windows-access/cua.md`、`skills/windows-access/SKILL.md`、`skills/device-access/SKILL.md`（[agent-config #199](https://github.com/henry5720/agent-config/issues/199)）；`skills/remote-access/SKILL.md`、`docs/skills/device-access.md`、`docs/skills/script-inventory.md` 和兩支 CLI 的 `--help` 文字（#494） | `git revert` 這兩張 ticket 的 commit（SHA 在各 issue 的關單留言），再 `skillshare sync` |
 
 ## 登入自啟
 
