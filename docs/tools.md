@@ -60,6 +60,7 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | opencode | OpenCode | [opencode](tools/opencode.md) |
 | pi | Pi coding agent；從公司 gateway 即時探索 models，provider 與預設模型由 chezmoi 放 | [Pi](tools/pi.md) |
 | agent-config | 用 skillshare 統一管理各 agent 的 skills、MCP、全域規則 | [skillshare](https://skillshare.runkids.cc/) |
+| orca | 管 worktree、開 agent、看 diff 的桌面 app；Windows 上手動裝，不由這個 repo 裝 | [Orca](tools/orca.md) |
 
 ## agent 輔助
 
