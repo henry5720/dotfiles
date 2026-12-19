@@ -39,19 +39,22 @@ run_windows = '''powershell -NoProfile -ExecutionPolicy Bypass -Command "$c = 1;
 
 [tasks."cua:remote"]
 quiet = true
-description = "Linux → Windows:在指定 SSH alias 那台開自己的 herdr workspace,跑 up(同 cua:up)、ps(官方 status)或 down <PID>(官方 stop --expected-pid),印結果、傳回 exit code、關掉 workspace"
+description = "Linux → Windows:在指定 SSH alias 那台開自己的 herdr workspace,跑 up(同 cua:up)、ps(官方 status)、down <PID>(官方 stop --expected-pid)或 call <tool> [json] [--screenshot 檔](官方 call),印結果、傳回 exit code、關掉 workspace"
 usage = '''
 arg "<host>" help="SSH alias,例如 desktop、laptop;必填,不猜"
-arg "<action>" help="up | ps | down" {
-  choices "up" "ps" "down"
+arg "<action>" help="up | ps | down | call" {
+  choices "up" "ps" "down" "call"
 }
-arg "[pid]" help="down 用:cua:remote up 印出的 PID,對不上就不停"
+arg "[target]" help="down:cua:remote up 印出的 PID,對不上就不停;call:官方工具名(英數字和 _),例如 list_windows"
+arg "[json]" help="call 用:工具參數的 JSON,從 stdin 傳給官方 call,預設 {}"
+flag "--screenshot <file>" help="call 用:截圖存到 Linux 的這個檔(官方 --screenshot-out-file 存在那台,scp 回來後刪掉那台的)"
 '''
 run = '''
 set -eu
 command -v ssh >/dev/null || { echo '缺 ssh:PATH 上找不到。這個任務不會幫你裝' >&2; exit 127; }
 command -v iconv >/dev/null && command -v base64 >/dev/null || { echo '缺 iconv 或 base64(編碼 PowerShell 指令用)。這個任務不會幫你裝' >&2; exit 127; }
 host=$usage_host
+timeout_ms=60000
 # 下面兩段 PowerShell 和 cua:up 的一字不差:find_cua 找 cua-driver(官方路徑、再找 PATH,都沒有 $c = 127),action 是這次要做的
 find_cua=$(cat <<'PS'
 $c = 1; $cua = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'; if (-not (Test-Path $cua)) { $official = $cua; $cua = (Get-Command cua-driver -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source; if (-not $cua) { [Console]::Error.WriteLine('missing cua-driver: not at ' + $official + ' and not on PATH. This task does not install it; install it with the official installer.'); $c = 127 } }
@@ -64,9 +67,23 @@ PS
 );;
   ps) action='& $cua status; $c = $LASTEXITCODE';;
   down)
-    case ${usage_pid:-} in ''|*[!0-9]*) echo 'down 要給 PID(cua:remote up 印的 started pid),只停對得上的那個' >&2; exit 2;; esac
-    action='& $cua stop --expected-pid '"$usage_pid"'; $c = $LASTEXITCODE';;
+    case ${usage_target:-} in ''|*[!0-9]*) echo 'down 要給 PID(cua:remote up 印的 started pid),只停對得上的那個' >&2; exit 2;; esac
+    action='& $cua stop --expected-pid '"$usage_target"'; $c = $LASTEXITCODE';;
+  call)
+    case ${usage_target:-} in ''|*[!A-Za-z0-9_]*) echo 'call 要給工具名,只收英數字和 _(例如 list_windows)' >&2; exit 2;; esac
+    # PowerShell 單引號字串裡,'和彎單引號(‘ ’ ‚ ‛)都會結束字串,全部加倍跳脫
+    json=${usage_json:-}; [ -n "$json" ] || json='{}'
+    json=$(printf '%s' "$json" | sed "s/\('\|‘\|’\|‚\|‛\)/\1\1/g")
+    id="$$-$(date +%s)"
+    shot_ps=''; shot_arg=''
+    if [ -n "${usage_screenshot:-}" ]; then
+      shot_ps="\$s = Join-Path \$env:TEMP 'cua-call-$id.png'; 'CUA-TASK-SHOT=' + \$s; "; shot_arg=' --screenshot-out-file $s'
+    fi
+    # 輸出寫檔再用 ssh type 讀回(pane 讀回有行數上限);JSON 走 stdin(PS 5.1 會吃掉引數裡的引號),stdin 編碼要明講 UTF-8
+    action="\$OutputEncoding = [Text.UTF8Encoding]::new(\$false); \$o = Join-Path \$env:TEMP 'cua-call-$id.txt'; 'CUA-TASK-OUT=' + \$o; ${shot_ps}'$json' | & \$cua call $usage_target$shot_arg 2>&1 | ForEach-Object { \"\$_\" } | Set-Content -Encoding UTF8 \$o; \$c = \$LASTEXITCODE"
+    timeout_ms=120000;;
 esac
+[ -z "${usage_screenshot:-}" ] || [ "$usage_action" = call ] || { echo '--screenshot 只能用在 call' >&2; exit 2; }
 script="$find_cua; if (\$cua) { $action }"
 # 輸出夾在兩個標記之間,從 pane 讀回來;exit code 寫在結尾標記
 b64=$(printf "'CUA-TASK-BEGIN'; %s; 'CUA-TASK-EXIT=' + \$c" "$script" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
@@ -82,14 +99,29 @@ trap 'ssh -n "$host" herdr workspace close "$ws" >/dev/null' EXIT
 pane=$(printf '%s' "$out" | sed -n 's/.*"pane_id":"\([^"]*\)".*/\1/p')
 [ -n "$pane" ] || { echo "看不懂 herdr workspace create 的回應:$out" >&2; exit 1; }
 ssh -n "$host" "herdr pane run $pane \"powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64\""
-ssh -n "$host" herdr pane wait-output --regex "CUA-TASK-EXIT=[0-9]+" --timeout 60000 "$pane" >/dev/null || {
-  echo "60 秒內沒等到結尾標記,結果不確定(可能還在跑,也可能做完了)。用 mise -C \$HOME run cua:remote $host ps 確認。pane 最後的輸出:" >&2
+ssh -n "$host" herdr pane wait-output --regex "CUA-TASK-EXIT=[0-9]+" --timeout "$timeout_ms" "$pane" >/dev/null || {
+  echo "$((timeout_ms / 1000)) 秒內沒等到結尾標記,結果不確定(可能還在跑,也可能做完了)。用 mise -C \$HOME run cua:remote $host ps 確認。pane 最後的輸出:" >&2
   ssh -n "$host" herdr pane read "$pane" --lines 40 >&2; exit 1; }
 text=$(ssh -n "$host" herdr pane read "$pane" --source recent-unwrapped --lines 1000 | tr -d '\r')
 [ -n "$(printf '%s\n' "$text" | sed -n '/^CUA-TASK-BEGIN$/p')" ] ||
   echo "pane 輸出被截斷:讀回的 1000 行裡找不到開頭標記 CUA-TASK-BEGIN,這次的輸出沒印出來;exit code 照結尾標記" >&2
-printf '%s\n' "$text" | sed -n '/^CUA-TASK-BEGIN$/,/^CUA-TASK-EXIT=/p' | sed '1d;$d'
+block=$(printf '%s\n' "$text" | sed -n '/^CUA-TASK-BEGIN$/,/^CUA-TASK-EXIT=/p' | sed '1d;$d')
 code=$(printf '%s\n' "$text" | sed -n 's/^CUA-TASK-EXIT=\([0-9]*\)$/\1/p' | tail -1)
+if [ "$usage_action" != call ]; then printf '%s\n' "$block"; exit "${code:-1}"; fi
+printf '%s\n' "$block" | sed '/^CUA-TASK-\(OUT\|SHOT\)=/d'
+out=$(printf '%s\n' "$block" | sed -n 's/^CUA-TASK-OUT=//p')
+shot=$(printf '%s\n' "$block" | sed -n 's/^CUA-TASK-SHOT=//p')
+if [ -n "$out" ]; then
+  if res=$(ssh -n "$host" type "\"$out\""); then
+    printf '%s\n' "$res" | tr -d '\r' | sed '1s/^\xEF\xBB\xBF//'
+  else echo "讀不回輸出檔 $out(在 $host 上)" >&2; code=1; fi
+  ssh -n "$host" del "\"$out\"" >/dev/null || echo "沒刪掉 $host 上的 $out,請手動刪" >&2
+fi
+if [ -n "$shot" ]; then
+  # scp 吃正斜線的 Windows 路徑
+  scp -q "$host:$(printf '%s' "$shot" | tr '\\' /)" "$usage_screenshot" || { echo "截圖沒取回:$host 上的 $shot" >&2; code=1; }
+  ssh -n "$host" del "\"$shot\"" >/dev/null 2>&1 || true
+fi
 exit "${code:-1}"
 '''
 run_windows = "echo cua:remote runs from Linux. On this Windows machine use: mise -C %USERPROFILE% run cua:up, then cua-driver status, or cua-driver stop --expected-pid with the PID it printed 1>&2 & exit 2"
