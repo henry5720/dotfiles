@@ -65,8 +65,8 @@ jobs:
       USE_PROMPT: 用途：按一個字母（full 完整／minimal 精簡：只要 shell 體驗／custom 自訂）
       TOOLS_PROMPT: 選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）
       # 正式公開 default source；只比對安裝結果，不改clone來源。main漂移必須明報。
-      EXPECTED_CONSUMER_SHA: 1f83116e0bcf184b9acd0b26c9f867110e4662c4
-      EXPECTED_CONSUMER_TREE: 1d2cee015ea14a4a533f1b08abeeb01b9a7f2742
+      EXPECTED_CONSUMER_SHA: fce47230740a3479ea4c633f8f79f82f349dca6f
+      EXPECTED_CONSUMER_TREE: 8dc9af9e7bf989961a39c7a20f2b42e510523eea
     steps:
       # persist-credentials: false:source 整個複製到家目錄,不要把 token 帶進 .git/config
       - uses: actions/checkout@v5

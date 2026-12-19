@@ -7,6 +7,8 @@ Windows 也用同一個 repo（WSL 的外層，或沒有 WSL 的開發機）：�
 
 ![裝完之後開 terminal：fastfetch 印出系統資訊，進 repo 後 starship 提示列顯示 git 分支、eza 列表、rg 搜尋，最後一行打到一半有語法上色與灰字 autosuggestion](docs/demo/shell.png)
 
+人和 agent 用同一套工具與共用任務；agent 專用的規則和 skills 由 [agent-config](https://github.com/henry5720/agent-config) 管理。
+
 ## 安裝
 
 Linux 在家目錄跑：
@@ -53,6 +55,7 @@ chezmoi edit-config && chezmoi apply   # 改 API key、密碼、Git 身分
 | [沒有 root 的機器](docs/how-to/no-root-machine.md) | 不能 `sudo` 的帳號：會自動處理什麼、略過彙整、tailscale 登入、連已配置主機的 key |
 | [終端機字型](docs/how-to/fonts.md) | 圖示變方框、裝 Nerd Font、中文字形、換別的字型 |
 | [Windows 主機](docs/how-to/windows.md) | Windows 上的 chezmoi 部署什麼、裝了哪些工具、PowerShell 怎麼用、Documents 移出 OneDrive |
+| [Windows 本機 Cua Driver](docs/how-to/cua-windows.md) | 用官方 `cua-driver` 和 mise 任務 `cua:up`、`cua:remote` 在本機或從 Linux 起、查、停，SSH 叫不到的原因 |
 | [Windows 上的 skill](docs/how-to/windows-skills.md) | agent-config 的 skill 哪些在 Windows 不能用、卡在哪 |
 | [WSL 網路](docs/how-to/windows.md#wsl-網路mirrored-與-nat-portproxy) | mirrored 模式、NAT 時的 port 轉發 |
 | [Hyper-V](docs/how-to/hyper-v.md) | 在 Windows 上開一台 Windows VM：建 VM、不登入微軟帳號、NAT 與橋接、主機傳檔進 VM |
