@@ -207,7 +207,7 @@ _Avoid_: dev tools（mise 的用語，範圍包含所有 CLI）、依賴（依�
 _Avoid_: Windows 側、host
 
 **共用任務**:
-dotfiles 部署到 mise 全域設定的 Task，人和 agent 在任意目錄用 `mise run --global <名字>` 跑。只包重複、易錯或要配對收尾的流程；呼叫的工具不必由 mise 裝，也不依賴 Skillshare。見 ADR 0008。
+dotfiles 部署到 mise 全域設定的 Task，人和 agent 在任意目錄用 `mise -C $HOME run <名字>` 跑。只包重複、易錯或要配對收尾的流程；呼叫的工具不必由 mise 裝，也不依賴 Skillshare。見 ADR 0008。
 _Avoid_: 單講「任務」（會跟 Issue 混淆）、快捷任務、快捷指令
 
 已配置主機上的程序分三種，記憶體、CPU 被吃滿時下場不同：
