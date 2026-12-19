@@ -1,0 +1,22 @@
+# 個人全域 mise Tasks(#490),chezmoi 部署到 ~/.config/mise/conf.d/tasks.toml,別直接改,下次 apply 會蓋掉。
+# 列出:mise -C $HOME tasks ls --global --json
+# 執行:mise -C $HOME run <任務>(在專案目錄裡直接 mise run,同名的專案任務會蓋掉這裡的;-C $HOME 才看不到專案任務)
+#
+# 任務名用「工具:動作」,一個工具一段。工具不歸 mise 裝:缺了只報錯、不裝(spec #488)。
+# Linux、macOS 的 run 由 sh 跑;Windows 讀 run_windows,由 cmd /c 跑(mise 的 windows_default_inline_shell_args),
+# 訊息只寫 ASCII:cmd 輸出接到 pipe 時用 OEM code page,中文會變亂碼。
+# run 寫成陣列:前一行失敗就不跑下一行,命令列多給的參數接在最後一行後面。
+
+# ===============================================================
+# 1. chezmoi
+# ===============================================================
+[tasks."chezmoi:status"]
+description = "列出 chezmoi apply 會改到的檔案(只看、不套用)"
+run = [
+  "command -v chezmoi >/dev/null || { echo '缺 chezmoi:PATH 上找不到。這個任務不會幫你裝,照 dotfiles README 裝好再跑' >&2; exit 127; }",
+  "chezmoi status",
+]
+run_windows = [
+  "where chezmoi >nul 2>nul || (echo missing chezmoi: not found on PATH. This task does not install it; install it per the dotfiles README. 1>&2 & exit 127)",
+  "chezmoi status",
+]

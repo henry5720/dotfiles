@@ -14,6 +14,7 @@ git 身分不問（Windows 不部署 `.gitconfig`），home repo 的位置照問
 | `home/private_dot_ssh/private_config.tmpl` | `%USERPROFILE%\.ssh\config` | ssh 的 Host，跟 Linux 共用；key 自己放到 `%USERPROFILE%\.ssh` |
 | `home/dot_config/starship.toml` | `%USERPROFILE%\.config\starship.toml` | starship 提示列，跟 Linux 共用 |
 | `home/dot_config/mise/conf.d/dotfiles.toml.tmpl` | `%USERPROFILE%\.config\mise\conf.d\dotfiles.toml` | 交給 mise 裝的 CLI 清單（zoxide 加上勾了的） |
+| `home/dot_config/mise/conf.d/tasks.toml` | `%USERPROFILE%\.config\mise\conf.d\tasks.toml` | 個人全域 mise Tasks（`run_windows` 由 cmd 跑） |
 | `home/dot_local/bin/tools.ps1.tmpl` | `%USERPROFILE%\.local\bin\tools.ps1` | `tools` 指令：重選用途與選裝工具，勾完直接裝 |
 | `home/Documents/PowerShell/Profile.ps1.tmpl` | `Documents\PowerShell\Profile.ps1` | pwsh 7 的 all-hosts profile |
 | `home/Documents/WindowsPowerShell/Profile.ps1.tmpl` | `Documents\WindowsPowerShell\Profile.ps1` | Windows PowerShell 5.1 的 all-hosts profile |
