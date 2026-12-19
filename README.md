@@ -53,6 +53,7 @@ chezmoi edit-config && chezmoi apply   # 改 API key、密碼、Git 身分
 | [沒有 root 的機器](docs/how-to/no-root-machine.md) | 不能 `sudo` 的帳號：會自動處理什麼、略過彙整、tailscale 登入、連已配置主機的 key |
 | [終端機字型](docs/how-to/fonts.md) | 圖示變方框、裝 Nerd Font、中文字形、換別的字型 |
 | [Windows 主機](docs/how-to/windows.md) | Windows 上的 chezmoi 部署什麼、裝了哪些工具、PowerShell 怎麼用、Documents 移出 OneDrive |
+| [Windows 本機 Cua Driver](docs/how-to/cua-windows.md) | 用官方 `cua-driver` 在登入桌面起、查、停，SSH 叫不到的原因，兩台實測結果 |
 | [Windows 上的 skill](docs/how-to/windows-skills.md) | agent-config 的 skill 哪些在 Windows 不能用、卡在哪 |
 | [WSL 網路](docs/how-to/windows.md#wsl-網路mirrored-與-nat-portproxy) | mirrored 模式、NAT 時的 port 轉發 |
 | [Hyper-V](docs/how-to/hyper-v.md) | 在 Windows 上開一台 Windows VM：建 VM、不登入微軟帳號、NAT 與橋接、主機傳檔進 VM |
