@@ -1,12 +1,12 @@
 # 在 Windows 本機按需使用官方 Cua Driver
 
 只用官方 `cua-driver` 指令，在登入中的 Windows 桌面起、查、停 [Cua Driver](https://cua.ai/docs/cua-driver)，不經 `remote-access`／`device-access` 的自製 launcher。
-下面的指令與結果是 2026-12-19 在 desktop、laptop 上用 Cua Driver 0.73.7 實測的（[dotfiles #491](https://github.com/henry5720/dotfiles/issues/491)）。
+下面的指令與結果是 2026-12-19 在 desktop、laptop 上用 Cua Driver 0.73.7 實測的（本機：[dotfiles #491](https://github.com/henry5720/dotfiles/issues/491)；Linux 遠端：[dotfiles #492](https://github.com/henry5720/dotfiles/issues/492)）。
 
 ## 先確認
 
 - 指令要在**登入桌面的那個 session、一般權限**跑：本機 PowerShell 視窗、RDP，或 windows-mcp 的 PowerShell 工具（它跑在桌面 session）。
-  SSH 進來是 Session 0，起不了 Driver，見[〈從 SSH 呼叫〉](#從-ssh-呼叫)。
+  SSH 進來是 Session 0，起不了 Driver，見[〈從 SSH 呼叫〉](#從-ssh-呼叫)；從 Linux 遠端用見[〈從 Linux 遠端用（經 herdr）〉](#從-linux-遠端用經-herdr)。
 - Driver 已經用官方 installer 裝好。官方路徑是 `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe`，`bin` 是 junction，指到 `%USERPROFILE%\.cua-driver\packages\current`。
 - 先看有沒有人已經起了：
 
@@ -45,11 +45,62 @@ Driver 被別的程式關掉（實測用 `Stop-Process -Force` 模擬）後，`s
 |---|---|
 | SSH 裡 `cua-driver serve` | 起不來：`cannot create desktop runtime: ... requires an interactive Windows user session: running in Windows Session 0` |
 | SSH 裡 `cua-driver doctor` | 可以跑，警告 `running in Session 0 (services)` |
-| 桌面已起好 Driver，SSH 裡 `status`／`call` | 只在 desktop 測：`status` 回 `daemon is starting`，`call` 回 `incompatible: ... os error 233`，叫不到。兩台的 SSH 都是提權的 administrator token |
+| 桌面已起好 Driver，SSH 裡 `status`／`call`／`stop` | 叫不到：`status` 回 `daemon is starting`（exit 1），`call`、`stop` 回 `os error 233`。Driver 不受影響 |
+| 官方的 `ssh <host> cua-driver mcp --socket \\.\pipe\cua-driver` | 一樣 `daemon transport error ... (os error 233)`，MCP 起不來 |
 | SSH 裡用官方路徑 `...\bin\cua-driver.exe` | 提權的 SSH 跟不過 junction，`Test-Path` 回 False；要用 `%USERPROFILE%\.cua-driver\packages\releases\<版本>\cua-driver.exe` |
 
 官方文件說同一個帳號（`whoami /user` 的 SID 一樣）從 SSH 經 `\\.\pipe\cua-driver` 叫得到桌面上的 Driver（[Windows over SSH](https://cua.ai/docs/cua-driver/guides/vms-and-remote#windows-over-ssh)）。
-desktop 上 SID 一樣但 SSH 是提權的，實測叫不到，症狀和官方還沒修的 [trycua/cua#4957](https://github.com/trycua/cua/issues/4957)（一般權限起的 Driver 拒絕同一帳號的提權 SSH）一致。
+這兩台的 SSH 登入是提權的 administrator token，桌面上的 Driver 是一般權限，實測叫不到，就是官方還沒修的 [trycua/cua#4957](https://github.com/trycua/cua/issues/4957)。
+修正在 [trycua/cua#8122](https://github.com/trycua/cua/pull/8122)，2026-12-19 還沒合併。用系統管理員身分起 Driver 可以繞過，但不採用。
+
+## 從 Linux 遠端用（經 herdr）
+
+在 #8122 合併以前，Linux 經 SSH 用 Driver 要繞過那台的 herdr：herdr server 由排程 `herdr-server` 起在登入的桌面（Session 1、一般權限），它的 pane 跑的 `cua-driver` 跟桌面上的 Driver 權限一致。SSH 只用來選機、送 herdr 指令、讀結果。
+
+| 操作 | 直接 SSH | 經 herdr pane |
+|---|---|---|
+| 起（`serve`） | 不行：Session 0 被官方拒絕 | 可以 |
+| 查有沒有在跑（`status`） | 只分得出有沒有：沒在跑回 `not running`；在跑回 `daemon is starting`，兩者都 exit 1，看不到 PID | 可以，回 PID |
+| 讀 PID（`%LOCALAPPDATA%\cua-driver\cua-driver.pid` 加 `Get-Process -Id`） | 可以，但 Driver 被外部關掉時檔案會留著舊 PID，要再對 `Get-Process` | 同左 |
+| `call`（`list_windows`、截圖…） | 不行：os error 233 | 可以 |
+| 停（`stop --expected-pid`） | 不行：os error 233 | 可以 |
+| 傳檔、讀輸出檔、刪暫存 | 可以（`scp`、`type`） | 不需要 |
+
+步驟（從 Linux，`<host>` 是 SSH alias，例如 `desktop`）：
+
+1. 確認那台 herdr server 在登入的 session（[`herdr-workflow` 的 server.md](https://github.com/henry5720/agent-config/blob/main/skills/herdr-workflow/server.md)）：`SessionId` 是 1 以上。是 0 就停，不在 session 0 的 pane 裡試。
+2. 開自己的 workspace，不用別人的 pane：
+
+   ```bash
+   ssh -n <host> "herdr workspace create --label cua-<任務> --no-focus"   # 記下 root_pane.pane_id
+   ```
+
+3. 把要跑的指令寫成 `.ps1`、`scp` 到那台，在 pane 裡跑，輸出用 `Set-Content -Encoding UTF8` 寫檔，再用 SSH 讀：
+
+   ```bash
+   ssh -n <host> "herdr pane run <pane> \"powershell -NoProfile -ExecutionPolicy Bypass -File <ps1 路徑>\""
+   ssh -n <host> "type <輸出檔>"
+   ```
+
+   `.ps1` 內容照上面[〈起、查、用、停〉](#起查用停)。起的時候用 `Start-Process ... -PassThru` 把 PID 寫進輸出檔。
+4. 做完停掉自己起的 Driver（`stop --expected-pid <PID>`），`herdr workspace close` 自己開的 workspace，刪掉傳過去的腳本和截圖。
+
+注意：
+
+- 起 Driver 要用 `Start-Process`。在 pane 裡前景跑 `cua-driver serve`，關掉那個 workspace，Driver 跟著停。用 `Start-Process` 起的，關掉起它的 workspace 之後還在。
+- Windows PowerShell 5.1 會吃掉引數裡 JSON 的雙引號（`did not parse: key must be a string`）。JSON 改從 stdin 給：`'{"max_image_dimension":800}' | & $cua call get_desktop_state --screenshot-out-file <檔案>`。`'{}'` 沒有引號問題。
+- 截圖用 `--screenshot-out-file` 存在那台，要看再 `scp` 回來，看完兩邊都刪。
+- Orca 不當這條通道：它在 Windows 上要 app 開著才有。
+
+### #8122 合併後改走官方 SSH MCP
+
+下面都成立時，改用官方的 `ssh <host> <releases 路徑>\cua-driver.exe mcp --socket \\.\pipe\cua-driver`，不再經 herdr 呼叫：
+
+1. [trycua/cua#8122](https://github.com/trycua/cua/pull/8122) 合併，且含修正的版本已發布、兩台都升級（`cua-driver --version`）。
+2. 桌面上起好 Driver 後，直接 SSH 跑 `status` 回 `running` 和 PID、`call health_report '{}'` 成功、`stop --expected-pid` 停得掉。
+3. 上面的 SSH MCP 指令能完成 `initialize` 和一次 `tools/call`。
+
+起 Driver 仍要在桌面 session（SSH 的 `serve` 被官方拒絕，跟 #4957 無關），所以即使改走 SSH MCP，「起」還是經 herdr，或由擁有人決定開[登入自啟](#登入自啟)。
 
 ## 登入自啟
 
@@ -72,10 +123,23 @@ desktop 上 SID 一樣但 SSH 是提權的，實測叫不到，症狀和官方�
 | SSH（Session 0）起 Driver | — | 官方拒絕，見上表 |
 | 收尾 | 自己起的都停了，沒有殘留程序 | 沒有起任何 Driver |
 
-laptop 沒有能在桌面 session 跑指令的通道：windows-mcp 沒在跑，herdr 在跑但這次不能動，建排程工作又是持久設定。
-要補驗，請人在 laptop 桌面開 PowerShell，照[〈起、查、用、停〉](#起查用停)跑一輪。
+laptop 的桌面 session 沒有另外驗：擁有人 2026-12-19 決定採用 desktop 的結果（兩台都是 Windows 11、環境相近）。
 
 desktop 的 UI Automation 逾時這次沒查原因。截圖和視窗清單可用，但元件樹不完整時只能照截圖座標點。
+
+### Linux → Windows（經 herdr，[dotfiles #492](https://github.com/henry5720/dotfiles/issues/492)）
+
+| 項目 | desktop | laptop |
+|---|---|---|
+| herdr server | 排程 `herdr-server` 起的，Session 1；pane 裡 `IsInRole('Administrators')` = False | Session 1，pane 一般權限（沒起它，原本就在跑） |
+| 開始前 | `status` not running、`autostart` not-registered | 同左，只做這一次只讀 `status` |
+| pane 裡 `Start-Process` 起 → 關掉那個 workspace | 通過：PID 27380，關掉後仍 running | 沒驗 |
+| pane 裡 `status`、`health_report` | 通過；這次 `overall: ok`（`ax_capability` pass） | 沒驗 |
+| pane 裡 `list_windows`、`get_desktop_state` 截圖 | 通過：11 個視窗；800×450 PNG，`scp` 回 Linux 打得開 | 沒驗 |
+| 直接 SSH：`status`／`call`／`stop`／官方 SSH MCP | 都是 os error 233（`status` 回 `daemon is starting`）；讀 pid 檔與 `Get-Process` 可以 | 沒驗 |
+| pane 裡 `stop --expected-pid` | PID 錯不停、PID 對停掉，之後 `status` not running | 沒驗 |
+| pane 裡前景 `serve` → 關掉 workspace | Driver 跟著停 | 沒驗 |
+| 收尾 | 自己起的 Driver 都停了；自己開的 workspace 關了，只剩原本的 `code`；暫存刪了 | 自己開的 workspace 關了、暫存刪了 |
 
 ## 更多
 
