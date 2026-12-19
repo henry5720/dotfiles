@@ -20,3 +20,59 @@ run_windows = [
   "where chezmoi >nul 2>nul || (echo missing chezmoi: not found on PATH. This task does not install it; install it per the dotfiles README. 1>&2 & exit 127)",
   "chezmoi status",
 ]
+
+# ===============================================================
+# 2. cua(#493,用法見 docs/how-to/cua-windows.md)
+# ===============================================================
+# 只包官方沒有的兩件事:背景起 Driver 並印 PID(cua:up),和從 Linux 經那台的 herdr pane 跑官方指令(cua:remote)。
+# 本機查、停、call 直接用官方 cua-driver status/stop --expected-pid/call。
+# cua:up 的 PowerShell 在 cua:remote 裡有一份一字不差的副本,改一邊要改另一邊(test_mise_tasks 會比對)。
+[tasks."cua:up"]
+description = "Windows 本機:背景起官方 Cua Driver 並印 PID;已經在跑就不起、不接管。Linux 用 cua:remote <host> up"
+run = "echo 'cua:up 只在 Windows 桌面跑。從 Linux 用:mise -C $HOME run cua:remote <SSH alias> up' >&2; exit 2"
+run_windows = '''powershell -NoProfile -ExecutionPolicy Bypass -Command "$c = 1; $cua = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'; if (-not (Test-Path $cua)) { [Console]::Error.WriteLine('missing cua-driver: ' + $cua + ' not found. This task does not install it; install it with the official installer.'); $c = 127 } else { & $cua status *> $null; if ($LASTEXITCODE -eq 0) { & $cua status; 'already running, not started by this task: do not stop it unless you started it'; $c = 0 } else { $p = Start-Process $cua serve -WindowStyle Hidden -PassThru; for ($i = 0; $i -lt 20 -and $c -ne 0; $i++) { Start-Sleep -Milliseconds 500; & $cua status *> $null; if ($LASTEXITCODE -eq 0) { $c = 0 } elseif ($p.HasExited) { break } }; if ($c -eq 0) { 'started pid: ' + $p.Id } else { [Console]::Error.WriteLine('cua-driver serve did not stay up (session ' + (Get-Process -Id $PID).SessionId + '; session 0 = SSH, not the desktop). Run cua-driver serve in the foreground to see why.') } } }; exit $c"'''
+
+[tasks."cua:remote"]
+quiet = true
+description = "Linux → Windows:在指定 SSH alias 那台開自己的 herdr workspace,跑 up(同 cua:up)、ps(官方 status)或 down <PID>(官方 stop --expected-pid),印結果、傳回 exit code、關掉 workspace"
+usage = '''
+arg "<host>" help="SSH alias,例如 desktop、laptop;必填,不猜"
+arg "<action>" help="up | ps | down" {
+  choices "up" "ps" "down"
+}
+arg "[pid]" help="down 用:cua:remote up 印出的 PID,對不上就不停"
+'''
+run = '''
+set -eu
+command -v ssh >/dev/null || { echo '缺 ssh:PATH 上找不到。這個任務不會幫你裝' >&2; exit 127; }
+command -v iconv >/dev/null && command -v base64 >/dev/null || { echo '缺 iconv 或 base64(編碼 PowerShell 指令用)。這個任務不會幫你裝' >&2; exit 127; }
+host=$usage_host
+check='$c = 1; $cua = Join-Path $env:LOCALAPPDATA '"'"'Programs\Cua\cua-driver\bin\cua-driver.exe'"'"'; if (-not (Test-Path $cua)) { [Console]::Error.WriteLine('"'"'missing cua-driver: '"'"' + $cua + '"'"' not found. This task does not install it.'"'"'); $c = 127 } else'
+case $usage_action in
+  up) ps=$(cat <<'PS'
+$c = 1; $cua = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'; if (-not (Test-Path $cua)) { [Console]::Error.WriteLine('missing cua-driver: ' + $cua + ' not found. This task does not install it; install it with the official installer.'); $c = 127 } else { & $cua status *> $null; if ($LASTEXITCODE -eq 0) { & $cua status; 'already running, not started by this task: do not stop it unless you started it'; $c = 0 } else { $p = Start-Process $cua serve -WindowStyle Hidden -PassThru; for ($i = 0; $i -lt 20 -and $c -ne 0; $i++) { Start-Sleep -Milliseconds 500; & $cua status *> $null; if ($LASTEXITCODE -eq 0) { $c = 0 } elseif ($p.HasExited) { break } }; if ($c -eq 0) { 'started pid: ' + $p.Id } else { [Console]::Error.WriteLine('cua-driver serve did not stay up (session ' + (Get-Process -Id $PID).SessionId + '; session 0 = SSH, not the desktop). Run cua-driver serve in the foreground to see why.') } } }
+PS
+);;
+  ps) ps="$check"' { & $cua status; $c = $LASTEXITCODE }';;
+  down)
+    case ${usage_pid:-} in ''|*[!0-9]*) echo 'down 要給 PID(cua:remote up 印的 started pid),只停對得上的那個' >&2; exit 2;; esac
+    ps="$check"' { & $cua stop --expected-pid '"$usage_pid"'; $c = $LASTEXITCODE }';;
+esac
+# 輸出夾在兩個標記之間,從 pane 讀回來;exit code 寫在結尾標記
+b64=$(printf "'CUA-TASK-BEGIN'; %s; 'CUA-TASK-EXIT=' + \$c" "$ps" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
+out=$(ssh -n "$host" herdr workspace create --label "cua-$usage_action" --no-focus) || {
+  echo "在 $host 開 herdr workspace 失敗:SSH 連不上、那台沒裝 herdr,或 herdr server 沒在跑(原始訊息在上面)。這個任務不會幫你裝或起" >&2; exit 1; }
+# herdr 0.9.5 回的 JSON 有沒跳脫的反斜線(cwd),不用 JSON parser
+pane=$(printf '%s' "$out" | sed -n 's/.*"pane_id":"\([^"]*\)".*/\1/p')
+ws=${pane%%:*}
+[ -n "$pane" ] || { echo "看不懂 herdr workspace create 的回應:$out" >&2; exit 1; }
+trap 'ssh -n "$host" herdr workspace close "$ws" >/dev/null' EXIT
+ssh -n "$host" "herdr pane run $pane \"powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64\""
+ssh -n "$host" herdr pane wait-output --regex "CUA-TASK-EXIT=[0-9]+" --timeout 60000 "$pane" >/dev/null || {
+  echo "60 秒內沒跑完,pane 最後的輸出:" >&2; ssh -n "$host" herdr pane read "$pane" --lines 40 >&2; exit 1; }
+text=$(ssh -n "$host" herdr pane read "$pane" --source recent-unwrapped --lines 200 | tr -d '\r')
+printf '%s\n' "$text" | sed -n '/^CUA-TASK-BEGIN$/,/^CUA-TASK-EXIT=/p' | sed '1d;$d'
+code=$(printf '%s\n' "$text" | sed -n 's/^CUA-TASK-EXIT=\([0-9]*\)$/\1/p' | tail -1)
+exit "${code:-1}"
+'''
+run_windows = "echo cua:remote runs from Linux. On this Windows machine use: mise -C %USERPROFILE% run cua:up, then cua-driver status, or cua-driver stop --expected-pid with the PID it printed 1>&2 & exit 2"
