@@ -36,7 +36,7 @@ Termux 走 `pkg`、macOS 走 `brew`，不用這份。
 | 更新 mise 本身 | `mise self-update` |
 | 有問題先跑 | `mise doctor` |
 
-## 共用快捷任務
+## 共用任務
 
 工具不必由 mise 安裝。先在任務實際使用的帳號和 shell 確認能找到官方程式、權限足夠；SSH 能登入不代表有桌面。
 
