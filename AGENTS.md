@@ -14,6 +14,12 @@ Windows 只跑 `home/.chezmoiscripts/` 的 `.ps1`(白名單放行 `*.ps1`),sh、
 
 文件、註解、commit message 一律用**繁體中文**。
 
+## 新增工具或快捷指令前
+
+先查官方 CLI、既有工具組合和成熟替代方案。簡單操作直接用，值得重複的流程才做成 [mise Task](docs/tools/mise.md)；
+裝法照 ADR 0005，不為了寫 Task 換安裝器。人也能獨立用的輔助腳本放這裡，說明官方工具缺哪一步；
+agent 專用的選用時機、授權與 SOP 放 agent-config。改既有入口前先查依賴，驗過替代路徑再淘汰。
+
 ## 這個 repo 被切成兩半
 
 `.chezmoiroot` 的內容是 `home`,所以:
