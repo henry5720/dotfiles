@@ -2,6 +2,7 @@
 
 只用官方 `cua-driver` 指令，在登入中的 Windows 桌面起、查、停 [Cua Driver](https://cua.ai/docs/cua-driver)，不經 `remote-access`／`device-access` 的自製 launcher。
 下面的指令與結果是 2026-12-19 在 desktop、laptop 上用 Cua Driver 0.73.7 實測的（本機：[dotfiles #491](https://github.com/henry5720/dotfiles/issues/491)；Linux 遠端：[dotfiles #492](https://github.com/henry5720/dotfiles/issues/492)；mise 任務：[dotfiles #493](https://github.com/henry5720/dotfiles/issues/493)）。
+逐項實測結果見[實測紀錄](../research/cua-driver-windows.md)。
 常用的兩件事已經包成 mise 全域任務，見[〈用 mise 任務〉](#用-mise-任務)；其餘直接用官方指令。
 跟 `remote-access`／`device-access` 舊入口的對照、哪些標了 Deprecated、怎麼退回，見[〈新舊入口對照〉](#新舊入口對照)。
 
@@ -34,9 +35,11 @@
 
 - 主機（`desktop`、`laptop`）是 SSH alias，一定要給，沒給 mise 會報 `Missing required arg: <host>`。`down` 沒給 PID 或不是數字，不連線、exit 2。
 - `cua:remote` 每次在那台開一個自己的 herdr workspace（`cua-up`、`cua-ps`、`cua-down`），跑完就關，不碰別人的 pane。起的 Driver 不跟著 workspace 關掉。
-- 失敗時傳回非零 exit code。缺工具時說缺什麼，不會幫你裝：本機缺 `ssh`（exit 127）、那台叫不到 herdr（exit 1，附 SSH 的原始訊息）、那台找不到 `cua-driver.exe`（exit 127）。
+- 失敗時傳回非零 exit code，說是哪一段壞，不會幫你裝或起：本機缺 `ssh`（exit 127）、SSH 連不上（exit 1）、那台沒有 herdr（exit 127）、
+  那台的 herdr server 沒在跑（exit 1）、官方路徑和 PATH 上都找不到 `cua-driver`（exit 127，訊息列出找過的路徑）。
 - 跑錯平台會報錯、exit 2：Linux 上跑 `cua:up` 會提示改用 `cua:remote`，Windows 上跑 `cua:remote` 會提示改用 `cua:up`。
-- 一次最多等 60 秒；超過就印 pane 最後 40 行、exit 1，workspace 照樣關掉。
+- 一次最多等 60 秒；超過就印 pane 最後 40 行、exit 1，workspace 照樣關掉。這時結果不確定（`down` 可能已經停了），
+  用 `cua:remote <host> ps` 確認。讀回的輸出找不到開頭標記時會說輸出被截斷，exit code 仍照實際結果。
 
 ## 起、查、用、停
 
@@ -151,7 +154,7 @@ Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然
 
 兩條入口不要混著停：新入口 `down <PID>` 會停掉 PID 對得上的 Driver，不管是誰起的；舊入口 `down` 只停自己紀錄裡的，新入口起的它不會停。換入口前，先用起它的那條入口停掉。
 
-實際使用結果：desktop 本機和 Linux → desktop 都實測過（見[〈實測結果〉](#實測結果2026-12-19)）；laptop 照擁有人的決定採用 desktop 的結果，只做過只讀的 `ps`。
+實際使用結果：desktop 本機和 Linux → desktop 都實測過（見[實測紀錄](../research/cua-driver-windows.md)）；laptop 照擁有人的決定採用 desktop 的結果，只做過只讀的 `ps`。
 
 ### 退回舊入口
 
@@ -167,61 +170,6 @@ Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然
 官方的常駐作法是 `cua-driver autostart enable`：建一個登入時啟動的排程工作（`cua-driver-serve`，LogonType Interactive），要在桌面或 RDP 跑，不能從 SSH。
 適用：沒有人坐在那台、要讓 SSH 或別的 agent 隨時叫得到。代價是每次登入都會起 Driver，`stop` 之後下次登入又會起來。
 兩台目前都是 `not-registered`，這次沒有開。要開由擁有人決定；關掉用 `cua-driver autostart disable`。
-
-## 實測結果（2026-12-19）
-
-| 項目 | desktop（Windows 10.0.26300） | laptop（Windows 11 Home） |
-|---|---|---|
-| 版本、登入自啟 | 0.73.7，`not-registered`；`serve` 提示有 0.77.0，沒升級 | 0.73.7，`not-registered` |
-| 開始前狀態 | 沒有 Driver 程序、沒有 pipe | 沒有 Driver 程序；有 12-17 留下的 `cua-driver.pid`（程序已不在） |
-| 桌面 session 起 → 返回後還在 | 通過（PID 69212，起它的 shell 已結束） | 沒驗：見下 |
-| `status`／`health_report` | 通過；`overall: degraded`，`ax_capability` fail（UI Automation 超過 4000ms），截圖 pass | 沒驗 |
-| `list_windows`／`get_window_state` | 列出 26 個視窗；「設定」視窗的元件樹是空的（UIA provider 沒回應），截圖可用 | 沒驗 |
-| 重複起不接管 | 通過 | 沒驗 |
-| `stop --expected-pid` | PID 錯不停、PID 對停掉 | 沒驗 |
-| 外部關掉後如實回報、不重起 | 通過 | 沒驗 |
-| SSH（Session 0）起 Driver | — | 官方拒絕，見上表 |
-| 收尾 | 自己起的都停了，沒有殘留程序 | 沒有起任何 Driver |
-
-laptop 的桌面 session 沒有另外驗：擁有人 2026-12-19 決定採用 desktop 的結果（兩台都是 Windows 11、環境相近）。
-
-desktop 的 UI Automation 逾時這次沒查原因。截圖和視窗清單可用，但元件樹不完整時只能照截圖座標點。
-
-### Linux → Windows（經 herdr，[dotfiles #492](https://github.com/henry5720/dotfiles/issues/492)）
-
-| 項目 | desktop | laptop |
-|---|---|---|
-| herdr server | 排程 `herdr-server` 起的，Session 1；pane 裡 `IsInRole('Administrators')` = False | Session 1，pane 一般權限（沒起它，原本就在跑） |
-| 開始前 | `status` not running、`autostart` not-registered | 同左，只做這一次只讀 `status` |
-| pane 裡 `Start-Process` 起 → 關掉那個 workspace | 通過：PID 27380，關掉後仍 running | 沒驗 |
-| pane 裡 `status`、`health_report` | 通過；這次 `overall: ok`（`ax_capability` pass） | 沒驗 |
-| pane 裡 `list_windows`、`get_desktop_state` 截圖 | 通過：11 個視窗；800×450 PNG，`scp` 回 Linux 打得開 | 沒驗 |
-| 直接 SSH：`status`／`call`／`stop`／官方 SSH MCP | 都是 os error 233（`status` 回 `daemon is starting`）；讀 pid 檔與 `Get-Process` 可以 | 沒驗 |
-| pane 裡 `stop --expected-pid` | PID 錯不停、PID 對停掉，之後 `status` not running | 沒驗 |
-| pane 裡前景 `serve` → 關掉 workspace | Driver 跟著停 | 沒驗 |
-| 收尾 | 自己起的 Driver 都停了；自己開的 workspace 關了，只剩原本的 `code`；暫存刪了 | 自己開的 workspace 關了、暫存刪了 |
-
-### mise 任務（[dotfiles #493](https://github.com/henry5720/dotfiles/issues/493)）
-
-任務檔沒有 `chezmoi apply`：Linux 用暫時的 `MISE_CONFIG_DIR` 跑 repo 裡的任務檔；Windows 把任務檔放到 desktop 的暫存目錄，在自己開的 herdr pane 裡用暫時的 `MISE_CONFIG_DIR` 跑，驗完刪掉。
-
-| 項目 | desktop | laptop |
-|---|---|---|
-| Windows：`mise -C $HOME tasks ls --global --json` | 列出 `cua:up`、`cua:remote`，`global` 為 True（mise 2026.11.12、PowerShell 5.1） | 沒驗 |
-| Windows：`cua:up` → mise 返回後 | 通過：PID 72940，`status` running | 沒驗 |
-| Windows：再關掉起它的 workspace | 通過：上層程序已結束，Driver 仍 running | 沒驗 |
-| Windows：第二次 `cua:up` | 印官方 `status` 和 `already running ...`，exit 0，沒有另起 | 沒驗 |
-| Windows：找不到 `cua-driver.exe`（把 `LOCALAPPDATA` 指到不存在的目錄模擬） | 印 `missing cua-driver: ...`，exit 127 | 沒驗 |
-| Linux：`cua:remote <host> ps`（沒在跑） | `not running`，exit 1 | 同左（只做這一次只讀對照） |
-| Linux：`up` → `ps` | PID 23620，`ps` 回同一個 PID，exit 0 | 沒驗 |
-| Linux：已在跑時再 `up` | 不另起，exit 0 | 沒驗 |
-| Linux：`down 1`（PID 錯） | `daemon pid mismatch (expected 1, found 23620)`，exit 1，Driver 還在 | 沒驗 |
-| Linux：外部關掉（`taskkill /F`）後 `ps` | `not running`，exit 1，之後沒有被重起 | 沒驗 |
-| Linux：`up` → `down <PID>` → `ps` | 停掉，exit 0；`ps` not running | 沒驗 |
-| Linux：主機名錯 | SSH 原始訊息加「開 herdr workspace 失敗」，exit 1 | — |
-| 收尾 | 自己起的 Driver 都停了；自己開的 workspace 都關了，只剩原本的 `code`；暫存刪了 | 自己開的 workspace 關了 |
-
-laptop 照擁有人 2026-12-19 的決定採用 desktop 的結果。
 
 ## 更多
 
