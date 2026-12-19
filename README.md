@@ -7,6 +7,8 @@ Windows 也用同一個 repo（WSL 的外層，或沒有 WSL 的開發機）：�
 
 ![裝完之後開 terminal：fastfetch 印出系統資訊，進 repo 後 starship 提示列顯示 git 分支、eza 列表、rg 搜尋，最後一行打到一半有語法上色與灰字 autosuggestion](docs/demo/shell.png)
 
+人和 agent 用同一套工具與共用任務；agent 專用的規則和 skills 由 [agent-config](https://github.com/henry5720/agent-config) 管理。
+
 ## 安裝
 
 Linux 在家目錄跑：
