@@ -33,21 +33,6 @@ projects:
         self.assertEqual(p.returncode, expected, p.stderr)
         return p.stdout
 
-    def test_layout(self):
-        repo = self.root / 'alpha'
-        subprocess.run(['git', 'init', '-q', repo], check=True)
-        subprocess.run(['git', '-C', repo, 'remote', 'add', 'origin',
-                        'git@github.com:Example/alpha.git'], check=True)
-        self.invoke('--check', expected=1)
-        self.invoke()
-        link = self.root / 'company/alpha'
-        self.assertTrue(link.samefile(repo))
-        self.invoke('--check')
-        link.unlink()
-        link.mkdir()
-        self.invoke(expected=2)
-        self.assertFalse(link.is_symlink())
-
     def test_clone_preview(self):
         self.manifest.write_text(self.manifest.read_text().replace('company', 'personal'))
         preview = self.invoke('--dry-run', '--clone', 'Example/alpha')
@@ -55,7 +40,7 @@ projects:
         self.assertFalse((self.root / 'personal').exists())
         self.invoke('--dry-run', '--clone', 'Example/..', expected=2)
         self.invoke('--dry-run', '--clone', 'Unknown/alpha', expected=2)
-        (self.root / 'alpha').mkdir()
+        (self.root / 'personal/alpha').mkdir(parents=True)
         self.invoke('--dry-run', '--clone', 'Example/alpha', expected=2)
 
     def test_invalid_manifest_stops_before_writes(self):
@@ -93,11 +78,11 @@ projects:
         self.assertFalse((self.root / 'worktrees').exists())
 
     def test_custom_base_blocks_writes(self):
-        (self.root / 'alpha/.git').mkdir(parents=True)
+        (self.root / 'company/alpha/.git').mkdir(parents=True)
         cli = self.home / 'orca'
         cli.write_text('''#!/bin/sh
 case "$1 $2" in
-  'repo list') echo '{"ok":true,"result":{"repos":[{"path":"'"$HOME"'/my code/alpha","kind":"git","id":"a","worktreeBasePath":"/custom"}]}}';;
+  'repo list') echo '{"ok":true,"result":{"repos":[{"path":"'"$HOME"'/my code/company/alpha","kind":"git","id":"a","worktreeBasePath":"/custom"}]}}';;
   'project setups') echo '{"ok":true,"result":{"setups":[{"repoId":"a","hostId":"local","id":"s"}]}}';;
   *) touch "$HOME/unexpected-write"; exit 1;;
 esac
@@ -117,17 +102,16 @@ case "$1 $2" in
 esac
 ''')
         cli.chmod(0o700)
-        (self.root / 'alpha/.git').mkdir(parents=True)
+        (self.root / 'company/alpha/.git').mkdir(parents=True)
         (self.root / 'company/beta/.git').mkdir(parents=True)
-        (self.root / 'company/alpha').symlink_to('../alpha')
-        (self.root / 'other/.git').mkdir(parents=True)
+        (self.root / 'company/other/.git').mkdir(parents=True)
+        (self.root / 'beta/.git').mkdir(parents=True)  # 根目錄的舊位置不再找
         preview = self.invoke('--orca', '--dry-run')
         self.assertEqual(preview.count('Orca 加入'), 3)
-        self.assertIn(f"Orca 加入 {self.root / 'alpha'}", preview)
+        self.assertIn(f"Orca 加入 {self.root / 'company/alpha'}", preview)
         self.assertIn(f"Orca 加入 {self.root / 'company/beta'}", preview)
-        self.assertNotIn(str(self.root / 'other'), preview)
-        (self.root / 'company/alpha').unlink()
+        self.assertNotIn(str(self.root / 'company/other'), preview)
         self.assertFalse((self.root / 'worktrees').exists())
-        (self.root / 'company/alpha/.git').mkdir(parents=True)
+        (self.root / 'personal/alpha/.git').mkdir(parents=True)
         self.invoke('--orca', expected=2)
         self.assertFalse((self.root / 'worktrees').exists())
