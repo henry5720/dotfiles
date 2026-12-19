@@ -1,10 +1,15 @@
 # 個人全域 mise Tasks(#490),chezmoi 部署到 ~/.config/mise/conf.d/tasks.toml,別直接改,下次 apply 會蓋掉。
 # 列出:mise -C $HOME tasks ls --global --json
-# 執行:mise -C $HOME run <任務>(在專案目錄裡直接 mise run,同名的專案任務會蓋掉這裡的;-C $HOME 才看不到專案任務)
+# 執行:mise -C $HOME run <任務>(為什麼要 -C $HOME 見 docs/tools/mise.md〈坑〉)
 #
+# 放這裡的是個人跨專案的流程;只屬於某個專案的放那個專案的 mise.toml。
 # 任務名用「工具:動作」,一個工具一段。工具不歸 mise 裝:缺了只報錯、不裝(spec #488)。
+# 公開 repo:私有主機名、憑證不寫進來,主機由呼叫的人給。
+# 先在任務實際跑的帳號和 shell 確認找得到官方程式、權限夠;SSH 登得進去不代表有桌面。
+# 起了要留著的服務交給工具自己管;臨時流程才收尾,只停這次起的、確認得了身分的,確認不了就停下回報。
+# 收尾要測正常結束、失敗、取消;斷線或強制終止不保證會收。
 # Linux、macOS 的 run 由 sh 跑;Windows 讀 run_windows,由 cmd /c 跑(mise 的 windows_default_inline_shell_args),
-# 訊息只寫 ASCII:cmd 輸出接到 pipe 時用 OEM code page,中文會變亂碼。
+# 訊息只寫 ASCII(test_mise_tasks 會查):cmd 輸出接到 pipe 時用 OEM code page,中文會變亂碼。
 # run 寫成陣列:前一行失敗就不跑下一行,命令列多給的參數接在最後一行後面。
 
 # ===============================================================

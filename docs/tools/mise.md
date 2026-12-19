@@ -35,20 +35,11 @@ Termux 走 `pkg`、macOS 走 `brew`，不用這份。
 | 移除 | 先打 `tools` 取消勾選，再 `mise uninstall <工具>`；只 uninstall 的話，清單有變時 apply 會再裝回來 |
 | 更新 mise 本身 | `mise self-update` |
 | 有問題先跑 | `mise doctor` |
+| 列出共用任務 | `mise -C $HOME tasks ls --global`（給程式讀加 `--json`；只是定義清單，服務有沒有在跑要問工具本身） |
+| 跑共用任務 | `mise -C $HOME run <任務>`，例如 `mise -C $HOME run chezmoi:status` 看 apply 會改到哪些檔；為什麼加 `-C $HOME` 見〈坑〉 |
 
-## 共用任務
-
-工具不必由 mise 安裝。先在任務實際使用的帳號和 shell 確認能找到官方程式、權限足夠；SSH 能登入不代表有桌面。
-
-- 個人跨專案流程放全域設定的 `[tasks]` 或全域任務目錄；只屬於某個專案的流程放在專案裡。
-- 這個 repo 的全域任務在 `~/.config/mise/conf.d/tasks.toml`（chezmoi 部署；要加任務改 repo 的 `home/dot_config/mise/conf.d/tasks.toml`，寫法見那份檔頭註解）。
-- 用 `mise -C $HOME tasks ls --global` 查已定義的任務，給程式讀可加 `--json`。清單不是運行狀態；查狀態要問工具本身。
-- 用 `mise -C $HOME run <任務名>` 跑，例如 `mise -C $HOME run chezmoi:status` 看 apply 會改到哪些檔。
-  `-C $HOME` 避免選到專案的同名任務（見〈坑〉）。先確認目標和權限，不把私有主機或憑證寫進共用設定。
-- 啟動後要留著的服務交給工具本身管理。臨時流程才安排收尾，只停這次建立且能確認身分的資源；
-  無法確認就停下回報。測正常結束、失敗和取消，不假設斷線或強制終止也會執行收尾。
-
-設定範例見 [mise Tasks](https://mise.jdx.dev/tasks/)，選擇範圍見 [mise run](https://mise.jdx.dev/cli/run.html)。
+共用任務是這個 repo 部署到 `~/.config/mise/conf.d/tasks.toml` 的全域任務。要加任務改 repo 的
+`home/dot_config/mise/conf.d/tasks.toml`，寫法和規則見那份檔頭註解；寫法範例見 [mise Tasks](https://mise.jdx.dev/tasks/)。
 
 ## 坑
 

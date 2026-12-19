@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """mise 全域 Tasks(#490):用這台的真 mise 跑 repo 裡那份 tasks.toml,家目錄是暫時的,不碰真的 ~/.config/mise。
 
-明確指定全域任務的寫法是 `mise -C $HOME run <任務>`:`mise run --global <任務>` 不接受任務名
-(mise 2026.11 實測:「the argument '--global' cannot be used with '[TASK]'」),而在專案目錄裡
-同名的專案任務會蓋掉全域那個。全域任務本來就在家目錄跑,-C 只改「看得到哪些任務」。
+全域任務一律用 `mise -C $HOME run <任務>` 叫,原因見 docs/tools/mise.md〈坑〉。
 """
 import base64
 import json

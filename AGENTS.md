@@ -17,7 +17,7 @@ Windows 只跑 `home/.chezmoiscripts/` 的 `.ps1`(白名單放行 `*.ps1`),sh、
 ## 新增工具或共用任務前
 
 先查官方 CLI、既有工具組合和成熟替代方案，照 [`docs/architecture.md`〈新工具怎麼整合〉](docs/architecture.md#新工具怎麼整合)
-的順序挑：官方指令、手動組合、[mise Task](docs/tools/mise.md)、小腳本、獨立工具，第一個夠用的就停。
+的順序挑，第一個夠用的就停。
 裝法照 ADR 0005，不為了寫 Task 換安裝器；共用任務不依賴 Skillshare 或 skill 腳本。
 agent 的選用時機、授權與 SOP，以及 skill 流程要呼叫的腳本放 agent-config。改既有入口前先查依賴，驗過替代路徑再淘汰。
 
