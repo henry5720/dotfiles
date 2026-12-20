@@ -79,8 +79,8 @@ PS
     if [ -n "${usage_screenshot:-}" ]; then
       shot_ps="\$s = Join-Path \$env:TEMP 'cua-call-$id.png'; 'CUA-TASK-SHOT=' + \$s; "; shot_arg=' --screenshot-out-file $s'
     fi
-    # 輸出寫檔再用 ssh type 讀回(pane 讀回有行數上限);JSON 走 stdin(PS 5.1 會吃掉引數裡的引號),stdin 編碼要明講 UTF-8
-    action="\$OutputEncoding = [Text.UTF8Encoding]::new(\$false); \$o = Join-Path \$env:TEMP 'cua-call-$id.txt'; 'CUA-TASK-OUT=' + \$o; ${shot_ps}'$json' | & \$cua call $usage_target$shot_arg 2>&1 | ForEach-Object { \"\$_\" } | Set-Content -Encoding UTF8 \$o; \$c = \$LASTEXITCODE"
+    # 輸出寫檔再用 ssh type 讀回(pane 讀回有行數上限);JSON 走 stdin(PS 5.1 會吃掉引數裡的引號)。stdin 和讀 Driver stdout 的編碼都要明講 UTF-8,不然中文變亂碼
+    action="\$OutputEncoding = [Text.UTF8Encoding]::new(\$false); [Console]::OutputEncoding = \$OutputEncoding; \$o = Join-Path \$env:TEMP 'cua-call-$id.txt'; 'CUA-TASK-OUT=' + \$o; ${shot_ps}'$json' | & \$cua call $usage_target$shot_arg 2>&1 | ForEach-Object { \"\$_\" } | Set-Content -Encoding UTF8 \$o; \$c = \$LASTEXITCODE"
     timeout_ms=120000;;
 esac
 [ -z "${usage_screenshot:-}" ] || [ "$usage_action" = call ] || { echo '--screenshot 只能用在 call' >&2; exit 2; }
@@ -94,10 +94,10 @@ out=$(ssh -n "$host" herdr workspace create --label "cua-$usage_action" --no-foc
   echo "$host 的 herdr server 沒在跑(原始訊息在上面)。在那台桌面開 herdr 再跑;這個任務不會幫你起" >&2; exit 1; }
 # herdr 0.9.5 回的 JSON 有沒跳脫的反斜線(cwd),不用 JSON parser
 ws=$(printf '%s' "$out" | sed -n 's/.*"workspace_id":"\([^"]*\)".*/\1/p')
-[ -n "$ws" ] || { echo "看不懂 herdr workspace create 的回應,沒辦法關掉它開的 workspace,到 $host 用 herdr workspace list 找 cua-$usage_action:$out" >&2; exit 1; }
+[ -n "$ws" ] || { printf '看不懂 herdr workspace create 的回應,沒辦法關掉它開的 workspace,到 %s 用 herdr workspace list 找 cua-%s:%s\n' "$host" "$usage_action" "$out" >&2; exit 1; }
 trap 'ssh -n "$host" herdr workspace close "$ws" >/dev/null' EXIT
 pane=$(printf '%s' "$out" | sed -n 's/.*"pane_id":"\([^"]*\)".*/\1/p')
-[ -n "$pane" ] || { echo "看不懂 herdr workspace create 的回應:$out" >&2; exit 1; }
+[ -n "$pane" ] || { printf '看不懂 herdr workspace create 的回應:%s\n' "$out" >&2; exit 1; }
 ssh -n "$host" "herdr pane run $pane \"powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64\""
 ssh -n "$host" herdr pane wait-output --regex "CUA-TASK-EXIT=[0-9]+" --timeout "$timeout_ms" "$pane" >/dev/null || {
   echo "$((timeout_ms / 1000)) 秒內沒等到結尾標記,結果不確定(可能還在跑,也可能做完了)。用 mise -C \$HOME run cua:remote $host ps 確認。pane 最後的輸出:" >&2
@@ -114,12 +114,12 @@ shot=$(printf '%s\n' "$block" | sed -n 's/^CUA-TASK-SHOT=//p')
 if [ -n "$out" ]; then
   if res=$(ssh -n "$host" type "\"$out\""); then
     printf '%s\n' "$res" | tr -d '\r' | sed '1s/^\xEF\xBB\xBF//'
-  else echo "讀不回輸出檔 $out(在 $host 上)" >&2; code=1; fi
-  ssh -n "$host" del "\"$out\"" >/dev/null || echo "沒刪掉 $host 上的 $out,請手動刪" >&2
+  else printf '讀不回輸出檔 %s(在 %s 上)\n' "$out" "$host" >&2; code=1; fi
+  ssh -n "$host" del "\"$out\"" >/dev/null || printf '沒刪掉 %s 上的 %s,請手動刪\n' "$host" "$out" >&2
 fi
 if [ -n "$shot" ]; then
   # scp 吃正斜線的 Windows 路徑
-  scp -q "$host:$(printf '%s' "$shot" | tr '\\' /)" "$usage_screenshot" || { echo "截圖沒取回:$host 上的 $shot" >&2; code=1; }
+  scp -q "$host:$(printf '%s' "$shot" | tr '\\' /)" "$usage_screenshot" || { printf '截圖沒取回:%s 上的 %s\n' "$host" "$shot" >&2; code=1; }
   ssh -n "$host" del "\"$shot\"" >/dev/null 2>&1 || true
 fi
 exit "${code:-1}"

@@ -41,7 +41,7 @@
 - 失敗時傳回非零 exit code，說是哪一段壞，不會幫你裝或起：本機缺 `ssh`（exit 127）、SSH 連不上（exit 1）、那台沒有 herdr（exit 127）、
   那台的 herdr server 沒在跑（exit 1）、官方路徑和 PATH 上都找不到 `cua-driver`（exit 127，訊息列出找過的路徑）。
 - 跑錯平台會報錯、exit 2：Linux 上跑 `cua:up` 會提示改用 `cua:remote`，Windows 上跑 `cua:remote` 會提示改用 `cua:up`。
-- `up`、`ps`、`down` 最多等 60 秒，`call` 最多等 120 秒（點擊類工具比較慢）；超過就印 pane 最後 40 行、exit 1，workspace 照樣關掉。這時結果不確定（`down` 可能已經停了，`call` 的暫存檔可能還留在那台的 `%TEMP%\cua-call-*`），
+- `up`、`ps`、`down` 最多等 60 秒，`call` 最多等 120 秒（desktop 實測 `list_windows`、`get_desktop_state`、約 600KB 的 `get_window_state` 都在 10 秒內，點擊類沒量過）；超過就印 pane 最後 40 行、exit 1，workspace 照樣關掉。這時結果不確定（`down` 可能已經停了，`call` 的暫存檔可能還留在那台的 `%TEMP%\cua-call-*`），
   用 `cua:remote <host> ps` 確認。讀回的輸出找不到開頭標記時會說輸出被截斷，exit code 仍照實際結果。
 
 ## 起、查、用、停
