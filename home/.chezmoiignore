@@ -2,6 +2,7 @@
 # 腳本放在 .chezmoiscripts/,target 名稱要帶這層目錄,只寫檔名會擋不到。
 {{- $remoteTools := splitList " " (includeTemplate "tools-to-install" .) }}
 {{- $remoteIdentity := dig "age" "identity" "" .chezmoi.config }}
+{{- $hasAgeKey := and $remoteIdentity (stat $remoteIdentity) }}
 {{- $hasRemoteConfig := and (has "agent-config" $remoteTools) $remoteIdentity (stat $remoteIdentity) (stat (joinPath .chezmoi.sourceDir ".remote-access-services.age")) }}
 {{ if eq .chezmoi.os "windows" }}
 {{- $tools := splitList " " (includeTemplate "tools-to-install" .) }}
@@ -145,9 +146,10 @@ AppData
 # 已經有 ~/.bash_profile 或 ~/.bash_login:login bash 讀的是它們、不讀 .profile,補了也沒用,不補。
 .profile
 {{ end }}
-{{ if not (or (eq .chezmoi.os "android") (index (includeTemplate "tool-install" . | fromJson).tools "openssh-server").install) }}
-# authorized_keys(#459):勾了 openssh-server 而且這台裝得了(照工具表判斷,同 install-openssh-server),或原生 Termux
-# (基底套件就有 openssh)才管。不管的機器,現有的 authorized_keys 不動。Windows 的 administrators_authorized_keys 手動。
+{{ if or (not $hasAgeKey) (not (or (eq .chezmoi.os "android") (index (includeTemplate "tool-install" . | fromJson).tools "openssh-server").install)) }}
+# authorized_keys(#459、#502):這台有 age key(作者本人的機器,同 ssh Host 段),而且勾了 openssh-server 並且裝得了
+# (照工具表判斷,同 install-openssh-server),或原生 Termux(基底套件就有 openssh)才管。
+# 不管的機器,現有的 authorized_keys 不動;沒 fork 直接用的人沒有 age key,不會被換成作者的公鑰清單。Windows 的 administrators_authorized_keys 手動。
 .ssh/authorized_keys
 {{ end }}
 {{ if eq .chezmoi.os "android" }}

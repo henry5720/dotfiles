@@ -14,7 +14,7 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 
 - key 照**信任範圍**（GLOSSARY）分：本人、公司、客戶、程式各用各的 key。一把 key 出事會波及另一群身分或機器，就分成另一把。
 - 個人 key 每台產自己的，用 `gh ssh-key add` 加到 GitHub（為了 push），公鑰加進 repo 的公鑰清單，其他台下次 apply 就認得它；私鑰檔不複製。
-- 每台的 authorized_keys = repo 的公鑰清單 + 那台不進 git 的 `~/.ssh/authorized_keys.local`，其他行被拿掉（#459）。
+- 每台的 authorized_keys = repo 的公鑰清單 + 那台不進 git 的 `~/.ssh/authorized_keys.local`，其他行被拿掉（#459）。只有這台有 age key 才部署，沒有 age key 的機器不管 authorized_keys（#502）：repo 是公開的，沒 fork 直接用的人不該被換成作者的公鑰清單。
 - 每個 Host 群組明寫一把 key 加 `IdentitiesOnly yes`，`Host *` 不列 key。
 - ssh config 的 Host 段全部用 chezmoi 的 age 加密放進 repo。`chezmoi init` 時貼 age key 才解密；留空就只部署通用設定，apply 照樣成功。
 - 清掉現行內容裡的客戶資料，git 歷史不改寫。
@@ -41,6 +41,7 @@ authorized_keys 會從 GitHub 帳號的公鑰自動加進來，GitHub 上放過�
 
 - **age key 要保管好。** 遺失就讀不到加密的 Host 段，所以存在密碼管理器；外洩的話，加密檔的所有歷史版本都能解開。
 - **新 key 要等那台 apply 才能登入。** 清單加了一行，各台下次 apply 才寫進 authorized_keys；沒 apply 的那台還不認得它，收回時也一樣。
+- **age key 留空的機器，authorized_keys 要手動放。** init 時留空是不信任的機器，chezmoi 不管它的 authorized_keys；要從自己的裝置 SSH 進去，得自己放公鑰。
 - **清單以外的 key 寫在 local 檔。** 直接加進 authorized_keys 的行（例如 `ssh-copy-id`），下次 apply 會被拿掉。
 - **每台新機器多三步。** 產自己的個人 key、用 `gh ssh-key add` 加到 GitHub（`gh` 沒有 `admin:public_key` scope 時要先補）、把公鑰加進 repo 的清單。
 - **舊 commit 裡的客戶資料還在。** 只有現行內容乾淨。

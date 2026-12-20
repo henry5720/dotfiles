@@ -117,10 +117,16 @@ check_no_browser_wrappers() {
 # authorized_keys = repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)+ ~/.ssh/authorized_keys.local(#459)。
 # $FIX/key.pub 當作只給這台的 key 放進 local 檔;authorized_keys 先塞一行清單以外的,apply 後要被拿掉。
 # 塞過之後檔案跟 chezmoi 上次寫的不一樣,不加 --force 的話 --no-tty 會停在「要不要覆蓋」。
+# 只有這台有 age key 才管 authorized_keys(#502):e2e 機器預設沒有 key,先看不管(指名 apply 會報 not managed,所以只看 managed),
+# 再放臨時 key(測試自己產生的)看會管。
 AUTH_LIST="~/.local/share/chezmoi/home/.chezmoidata/authorized-keys.yaml"
 check_authorized_keys() {  # check_authorized_keys <apply 指令,要帶 --force>
   step "local 檔放一把 key、authorized_keys 塞一行清單以外的" \
     "mkdir -p ~/.ssh && cat $FIX/key.pub > ~/.ssh/authorized_keys.local && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStale stale-key' >> ~/.ssh/authorized_keys"
+  check "沒有 age key:不管 authorized_keys,清單以外的行還在" \
+    "! chezmoi managed | grep -qx .ssh/authorized_keys && grep -q IStale ~/.ssh/authorized_keys"
+  step "放臨時 age key,config 設 age identity" \
+    "chezmoi age-keygen -o ~/.config/chezmoi/age-test-key.txt 2>/dev/null && printf '[age]\nidentity = \"%s\"\n' ~/.config/chezmoi/age-test-key.txt >> ~/.config/chezmoi/chezmoi.toml"
   check "apply exit 0" "$1"
   check "authorized_keys 剛好是清單加 local 檔、清單以外的行拿掉;權限 600" \
     "expected=\$( { sed -n 's/^  - //p' $AUTH_LIST; cat $FIX/key.pub; } ) && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$expected\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
@@ -1262,10 +1268,10 @@ scenario_termux() {
   # Termux 的 chsh 寫的是 ~/.termux/shell 這個 symlink,不是 passwd。
   check_zsh_env "readlink -f ~/.termux/shell"
 
-  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),也不用手動放 key:apply 寫成公鑰清單(#459)
+  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),有 age key 時 apply 寫成公鑰清單(#459、#502)
   bold "▶ authorized_keys = 公鑰清單 + local 檔"
-  check "init --apply 時就寫了:authorized_keys 有清單的第一把" \
-    "grep -qF \"\$(sed -n 's/^  - //p' $AUTH_LIST | head -n 1)\" ~/.ssh/authorized_keys"
+  check "init --apply 時沒有 age key:不管 authorized_keys(#502)" \
+    "! chezmoi managed | grep -qx .ssh/authorized_keys"
   check_authorized_keys "chezmoi apply --no-tty --force"
 
   bold "▶ 第二次 apply"
