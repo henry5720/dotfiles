@@ -7,6 +7,8 @@
 
        targets:claude → skills 與 agents;codex → skills(Codex 的 subagent 是 TOML,native agents
        target 不能轉檔,要用時得走 extras 的 codex-agents extension);opencode、pi 也加 target,讓 MCP sync 寫得到它們。
+       opencode 的 agents 全排除:agent-config 的 agents/(Explore.md、implementer.md)是 Claude Code subagent 格式
+       (model: haiku、disallowedTools、omitClaudeMd),opencode 讀不懂;它的 agent 由 oh-my-opencode-slim 管。
        OpenCode 本來就會讀 ~/.claude/skills 與 ~/.agents/skills、pi 只讀 ~/.agents/skills,那兩份有人同步時(opencode:勾了
        claude 或 codex;pi:勾了 codex)skills 關掉(enabled: false),不然同一支 skill 會重複出現
        (skillshare 文件 targets.md〈Skills Off〉);沒有時照常同步到自己的目錄,不然一支 skill 都沒有。
@@ -62,6 +64,9 @@ targets:
 {{- if or $claude $codex }}
       enabled: false
 {{- end }}
+    agents:
+      exclude:
+        - '*'
 {{- end }}
 {{- if $pi }}
   pi:

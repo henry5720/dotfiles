@@ -80,12 +80,15 @@ CODEX_TARGET = """\
       path: ~/.agents/skills
 """
 # opencode、pi 有 target;它們讀得到的 claude、codex 目錄有人同步時 skills 關掉(只為了 MCP sync)。
-# enabled 排在 path 後面,跟 skillshare 存檔的順序一樣
+# enabled 排在 path 後面,跟 skillshare 存檔的順序一樣;opencode 不收 agents(Claude Code 格式,它的 agent 由 oh-my-opencode-slim 管)
 OPENCODE_TARGET = """\
   opencode:
     skills:
       path: ~/.config/opencode/skills
       enabled: false
+    agents:
+      exclude:
+        - '*'
 """
 PI_TARGET = """\
   pi:

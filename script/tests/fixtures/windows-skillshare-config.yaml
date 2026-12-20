@@ -19,6 +19,9 @@ targets:
     skills:
       path: ~\.config\opencode\skills
       enabled: false
+    agents:
+      exclude:
+        - '*'
 
 extras:
   - name: agents-md
