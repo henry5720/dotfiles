@@ -1,0 +1,91 @@
+# Linux / Termux 容器 e2e:在 ubuntu-latest(amd64)上跑 script/tests/e2e.sh 的 ubuntu、noroot、termux 三組(#504)。
+# 控制端是 ARM64,termux/termux-docker:x86_64 跑不起來(#465),Termux 原本沒有自動驗證;runner 是 amd64,跑得動。
+# 沿用本機入口,不另寫一套。CI 上 e2e 要的前提:
+#   - docker:runner 內建
+#   - chezmoi、python3:主機端渲染選單用(menu_labels);python3 內建,chezmoi 用官方 installer 裝
+#   - AGENT_CONFIG_DIR:clone 公開的 henry5720/agent-config(放 RUNNER_TEMP,不放 workspace,免得被打包進 fixtures)
+#   - GITHUB_TOKEN:用內建的 github.token(只讀),避免 mise、chezmoi 打 GitHub API 被限流;不放任何自訂 secret
+# 目前不是必須通過的 check;穩定後再加進 ruleset(見 docs/agents/verification.md)。
+# 觸發:每次都觸發,第一個 job(changes)判斷有沒有改到相關路徑,沒改到就讓 e2e job 被 skip(skipped 算通過)。
+name: Linux e2e
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一個 PR 又 push 時取消還在跑的舊一輪
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # 原本 on.paths 的清單照搬，一行一個 bash glob（** 用 extglob/globstar 對應，或直接用前綴比對），不增不減
+          patterns=(
+            'home/**'
+            'script/tests/e2e.sh'
+            'script/tests/container.sh'
+            '.github/workflows/linux-e2e.yml'
+          )
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo run=true >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          shopt -s globstar extglob
+          run=false
+          while IFS= read -r f; do
+            for p in "${patterns[@]}"; do
+              # shellcheck disable=SC2053
+              [[ $f == $p ]] && { run=true; break 2; }
+            done
+          done < <(git diff --name-only "$BASE" "$HEAD")
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: e2e (${{ matrix.target }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ubuntu, noroot, termux]
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      # persist-credentials: false:e2e 會把工作目錄打包進容器,不要把 token 帶進 .git/config
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 裝 chezmoi(主機端渲染選單用)
+        run: |
+          sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: clone agent-config(e2e 從這裡複製真腳本)
+        run: |
+          git clone --depth 1 https://github.com/henry5720/agent-config.git "$RUNNER_TEMP/agent-config"
+          echo "AGENT_CONFIG_DIR=$RUNNER_TEMP/agent-config" >> "$GITHUB_ENV"
+
+      - name: e2e.sh ${{ matrix.target }}
+        run: bash script/tests/e2e.sh "${{ matrix.target }}"

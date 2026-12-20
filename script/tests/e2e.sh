@@ -130,6 +130,9 @@ check_authorized_keys() {  # check_authorized_keys <apply 指令,要帶 --force>
   check "apply exit 0" "$1"
   check "authorized_keys 剛好是清單加 local 檔、清單以外的行拿掉;權限 600" \
     "expected=\$( { sed -n 's/^  - //p' $AUTH_LIST; cat $FIX/key.pub; } ) && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$expected\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
+  # 臨時 key 解不開 repo 的 .ssh-hosts.age,留著後面整份 apply 會在 .ssh/config 失敗:測完拿掉,回到沒有 age key
+  step "拿掉臨時 age key" \
+    "sed -i '/^\[age\]\$/,/age-test-key\.txt\"\$/d' ~/.config/chezmoi/chezmoi.toml && rm -f ~/.config/chezmoi/age-test-key.txt && ! grep -q age-test-key ~/.config/chezmoi/chezmoi.toml"
 }
 
 # 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-access skill,
@@ -1272,7 +1275,8 @@ scenario_termux() {
   bold "▶ authorized_keys = 公鑰清單 + local 檔"
   check "init --apply 時沒有 age key:不管 authorized_keys(#502)" \
     "! chezmoi managed | grep -qx .ssh/authorized_keys"
-  check_authorized_keys "chezmoi apply --no-tty --force"
+  # 只 apply 這個檔:臨時 key 解不開 .ssh-hosts.age,整份 apply 會在 .ssh/config 失敗
+  check_authorized_keys "chezmoi apply --no-tty --force ~/.ssh/authorized_keys"
 
   bold "▶ 第二次 apply"
   check "除了每次都跑的 zz-root-skipped-summary,沒有腳本待跑" \
