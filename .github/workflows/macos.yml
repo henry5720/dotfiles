@@ -167,3 +167,18 @@ jobs:
           chezmoi verify --exclude scripts || { chezmoi diff --exclude scripts; exit 1; }
           pending=$(chezmoi status --include scripts | grep -v 'zz-root-skipped-summary' || true)
           [ -z "$pending" ] || { echo "還有腳本待跑:"; echo "$pending"; exit 1; }
+
+  # required check 看這個(ruleset):matrix job 被 if 跳過時回報的名字不展開 matrix(${{ matrix.use }}),
+  # 對不上 required check,PR 會一直卡住。這個 job 沒有 matrix,名字固定;init-apply 成功或被跳過算過。
+  result:
+    name: macOS result
+    needs: [changes, init-apply]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          INIT_APPLY: ${{ needs.init-apply.result }}
+        run: |
+          echo "changes=$CHANGES init-apply=$INIT_APPLY"
+          [ "$CHANGES" = success ] && { [ "$INIT_APPLY" = success ] || [ "$INIT_APPLY" = skipped ]; }
