@@ -35,6 +35,8 @@ WINDOWS_TARGETS = {
     "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
     # mise 的清單:Windows 一定有 zoxide(PowerShell profile 的 z),所以每台都有
     ".config/mise/conf.d/dotfiles.toml",
+    # 個人全域 mise Tasks(#490):Windows 讀 run_windows,由 cmd 跑
+    ".config/mise/conf.d/tasks.toml",
     # PowerShell 版的 tools
     ".local/bin/tools.ps1",
 }

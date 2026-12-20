@@ -100,6 +100,8 @@
 !.config/mise
 !.config/mise/conf.d
 !.config/mise/conf.d/dotfiles.toml
+# 個人全域 mise Tasks(#490):Windows 讀 run_windows,由 cmd 跑
+!.config/mise/conf.d/tasks.toml
 # 原生 remote-access/device-access.exe 由 agent-config 的 zy PS installer 裝進既有
 # LOCALAPPDATA/Programs/skillshare；不是 source binary target，不放行 POSIX symlink。
 # PowerShell 版的 tools(profile 把 .local\bin 加進 PATH)
