@@ -64,7 +64,7 @@ chezmoi edit-config && chezmoi apply   # 改 API key、密碼、Git 身分
 |---|---|
 | [架構〈AI agent 環境：誰管什麼〉](docs/architecture.md#ai-agent-環境誰管什麼) | 改規則、skill、MCP、plugin 前，先看該去哪改 |
 
-mise、earlyoom、herdr、Orca、opencode、codegraph、playwright-cli、WakaTime、ai-profile 這些單一工具的文件，從[工具一覽](docs/tools.md)連過去。
+mise、earlyoom、herdr、Orca、opencode、codegraph、playwright-cli、WakaTime 這些單一工具的文件，從[工具一覽](docs/tools.md)連過去。
 
 **連線與分享**
 

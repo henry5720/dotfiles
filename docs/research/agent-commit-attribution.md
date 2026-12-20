@@ -1,5 +1,7 @@
 # 各 agent 的 commit attribution 與 GitHub 頭像
 
+> 後續（[#512](https://github.com/henry5720/dotfiles/issues/512)）：ai-profile 的四個入口與 `routes/personal` 已拿掉，改用 `codex --profile personal` 與 opencode 的 `/models`、`/preset`，見 [codex](../tools/codex.md)、[opencode](../tools/opencode.md)。下面是拿掉前的紀錄。
+
 研究日期：2026-10-09。對應 [查各 agent 的 commit attribution 與 GitHub 頭像身分](https://github.com/henry5720/dotfiles/issues/153)。
 
 ## 收尾紀錄（2026-10-09）
@@ -137,7 +139,7 @@ Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 | 只解析 `~/.codex/personal.config.toml` 的安全鍵 | `model_provider = "openai"`、`forced_login_method = "chatgpt"` | personal 的登入方式要求與 work 不同；這不是已登入的證據 |
 | `CODEX_HOME` | 此 shell unset | 預設共用 `~/.codex`；沒有為 work/personal 設不同 auth root 的證據 |
 
-[`ai-profile` 原始碼](../../home/dot_local/bin/executable_ai-profile#L69)的 work 分支直接轉送原 CLI；[personal 分支](../../home/dot_local/bin/executable_ai-profile#L85)對 `login/logout` 原生轉送，不加 profile，其餘執行加 `--profile personal`。兩個部署入口的 symlink 都解到 `ai-profile`。因此目前是共用登入儲存、執行時切 provider/login 限制，不能稱為兩個獨立登入帳號。頂層 `profiles.personal` 本輪未見註冊；未啟動模型驗證 personal profile 如何載入，不對 personal 實際可用性下結論。
+`ai-profile` 原始碼（已移除）的 work 分支直接轉送原 CLI；personal 分支對 `login/logout` 原生轉送，不加 profile，其餘執行加 `--profile personal`。兩個部署入口的 symlink 都解到 `ai-profile`。因此目前是共用登入儲存、執行時切 provider/login 限制，不能稱為兩個獨立登入帳號。頂層 `profiles.personal` 本輪未見註冊；未啟動模型驗證 personal profile 如何載入，不對 personal 實際可用性下結論。
 
 官方 [auth 文件](https://developers.openai.com/codex/auth/)也區分 ChatGPT login、API/provider credentials，以及 `forced_login_method` 的限制；自訂 gateway 可用 provider credentials。因此不從 provider 名稱猜 backend 帳號。
 

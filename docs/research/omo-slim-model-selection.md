@@ -1,5 +1,7 @@
 # omo-slim 的角色與模型配置判準
 
+> 後續（[#512](https://github.com/henry5720/dotfiles/issues/512)）：ai-profile 的四個入口與 `routes/personal` 已拿掉，改用 `codex --profile personal` 與 opencode 的 `/models`、`/preset`，見 [codex](../tools/codex.md)、[opencode](../tools/opencode.md)。下面是拿掉前的紀錄。
+
 改 `~/.config/opencode/oh-my-opencode-slim.json` 時，每個角色該配哪個模型、怎麼判斷配得對不對。
 判準與出處在這裡；改完照〈檢查清單〉走一次，不用每次重新查。
 

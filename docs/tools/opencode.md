@@ -40,6 +40,20 @@ fork 這個 repo 時要換掉 provider 的 base URL,並在 `chezmoi init` 輸入
 
 以前也寫在這份設定裡:Anthropic 從 2025-12 起建議改用 extended thinking 取代,而且長 session 記憶體會漲到 10GB 以上。
 
+## 選供應商
+
+所有 provider（`opencode-go`、`codex-lb-gcp`、`openai`）放同一份設定，開著就能選：
+
+| 要用 | 怎麼選 |
+|---|---|
+| 預設：`opencode-go` preset（個人方案） | 直接 `opencode` |
+| 公司（`codex-lb-gcp`）、OpenAI | session 內 `/preset` 選 `teamsync`（公司）或 `openai`，整組角色一起換 |
+| 只換主模型 | session 內 `/models`，只影響當前 session，不改設定 |
+| 單次指定 | `opencode run --model <provider/model>` |
+
+⚠️ 沒有東西擋公司 gateway：個人用途選錯 preset 或 model，會用到公司額度。
+`/preset` 選 Global default 會改設定檔，見下面〈坑〉。
+
 ## 常用指令
 
 ### 改完怎麼驗證

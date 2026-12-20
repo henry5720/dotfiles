@@ -295,8 +295,7 @@ claude auth status
 ```
 
 只有顯示尚未登入時才執行 `claude auth login`，並由人類完成 OAuth。Claude OAuth 登入
-狀態不能搬到另一台機器，也不能放進 repo。個人入口要另外登入並填妥 personal model，見
-[AI profile routing](tools/ai-profile.md)，未完成前不要視為可用。
+狀態不能搬到另一台機器，也不能放進 repo。
 
 ### 4.4 驗證 OpenCode 與 Claude Code ACP
 

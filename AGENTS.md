@@ -84,7 +84,7 @@ chezmoi verify --exclude scripts                # 同上,只看 exit code(每次
 chezmoi --no-tty execute-template --init \
   < home/.chezmoi.toml.tmpl                     # config 樣板能不能渲染
 bash -n script/*/*.sh                           # 腳本語法(shellcheck 未安裝)
-python3 -m unittest discover -s script/tests   # modify_ 與 ai-profile 的單元測試
+python3 -m unittest discover -s script/tests   # modify_、渲染快照等單元測試
 bash script/tests/e2e.sh ubuntu                # 容器 e2e:全新 ubuntu:24.04 照 README 官方指令 init --apply
 bash script/tests/e2e.sh termux                # 同上,termux/termux-docker:x86_64
 bash script/tests/e2e.sh noroot                # 同上,ubuntu:24.04 一般使用者、沒有 sudo

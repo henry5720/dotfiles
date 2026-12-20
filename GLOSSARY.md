@@ -168,7 +168,7 @@ _Avoid_: 外掛、optional packages、模組
 
 **用途**:
 `chezmoi init` 第一個問題的答案：完整、精簡或自訂（config 存英文代號 `full`、`minimal`、`custom`；init 時按字母 `f`、`m`、`c`）。決定選單預設勾哪些選裝工具；選完沒改勾選就只認用途，預設組合改了會跟著變。每台都問，Windows 主機也是。
-_Avoid_: profile（跟 `ai-profile` 撞名）、角色、模式
+_Avoid_: profile（跟 Codex 的 `--profile` 撞名）、角色、模式
 
 **home repo**:
 放工作 repo 的資料夾，預設 `~/code`。`chezmoi init` 問一次、存在 config 的 `homeRepo`，每台都問，Windows 主機也是。共用 git hook、OpenCode 不用問就能讀的目錄、`codegraph-setup-repo` 掃的目錄都照它。
@@ -241,7 +241,7 @@ _Avoid_: 安裝手冊、setup guide（指裝完之後的操作時）
 _Avoid_: 維運、day-2、之後的設定、裝完之後（README 那段是裝完之後的入口，不只這類文件）
 
 **工具文件（reference）**:
-一個工具一份，放 `docs/tools/<選裝工具表的 key>.md`；不在工具表的（例如 mise、自寫指令 ai-profile）用指令名。只寫 `--help` 找不到的指令、這個 repo 為什麼這樣裝或這樣設、踩過的坑。
+一個工具一份，放 `docs/tools/<選裝工具表的 key>.md`；不在工具表的（例如 mise）用指令名。只寫 `--help` 找不到的指令、這個 repo 為什麼這樣裝或這樣設、踩過的坑。
 固定段落：為什麼裝、常用指令、坑、更多（連官網），沒內容的段省略。`docs/tools.md` 是它們的索引。
 _Avoid_: 工具說明、tool guide、主題文件（改用工具文件或情境文件）、把官方用法抄一份
 

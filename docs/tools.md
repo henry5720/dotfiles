@@ -11,7 +11,7 @@ shell 日常      zsh  starship  eza  fzf  bat  ripgrep  vim  fastfetch  btop  b
 coding agent    herdr  claude  codex  opencode  pi  agent-config
 agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-mcp
 其他            ffmpeg  snapserver  snapclient  wakatime  earlyoom
-自寫指令        tools  ai-profile  ttyd-serve  playwright-extension-attach  remote-access
+自寫指令        tools  ttyd-serve  playwright-extension-attach  remote-access
                 codegraph-setup-repo  voice-out  voice-out-speak
 ```
 
@@ -92,7 +92,6 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | 指令 | 做什麼 | 連結 |
 |---|---|---|
 | `tools` | 改用途、加減選裝工具 | [改設定與更新](after-install.md) |
-| `codex-work`、`codex-personal`、`opencode-work`、`opencode-personal` | 用公司或個人帳號開 agent（都是 `ai-profile`） | [ai-profile](tools/ai-profile.md) |
 | `ttyd-serve` | 把 terminal 開成網頁（綁 127.0.0.1、隨機密碼），Ctrl+C 就關；給 tailnet 外的人再接 `remote-access funnel` | [ttyd-serve](how-to/remote-access/ttyd-serve.md) |
 | `playwright-extension-attach` | 讓 agent 經插件接你日常的 Chrome（勾了 `playwright-cli` 才有） | [瀏覽器](how-to/remote-access/browser.md#插件獨立-profile日常-profile-都能裝) |
 | `remote-access` | 把一個 port 開成 tailnet 外的公開網址（Funnel、quick tunnel）：開、從公網驗證、收（勾了 `agent-config` 才有） | [開給別人連〈tailnet 外〉](how-to/remote-access/README.md#tailnet-外) |
