@@ -378,12 +378,6 @@ toolTable:
           url: https://chatgpt.com/codex/install.ps1
           env: {CODEX_NON_INTERACTIVE: "1"}
           installed: {paths: ["Join-Path $env:LOCALAPPDATA 'Programs\\OpenAI\\Codex\\bin\\codex.exe'"]}
-      deps:
-        # ai-profile(codex-work、codex-personal 這些入口)是 python3 腳本
-        python3:
-          install: {linux: [apt, system], darwin: [system], android: [pkg]}
-          apt: [python3]
-          pkg: [python]               # Termux 的 python 套件提供 python3 指令
     # OpenCode 2(#407):官方 installer 換成 /v2/install(舊的 /install 只裝 OpenCode 1),一樣裝到 ~/.opencode/bin。
     # Windows 沒有 install.ps1,走 mise 的 npm backend(#318):npm 的 opencode-ai 只有 OpenCode 1,OpenCode 2 是 @opencode/cli;
     # allow_builds 放行它自己的 postinstall,不然 bin\opencode.exe 是佔位檔。官方寫 "Windows package managers are not supported",
@@ -403,12 +397,6 @@ toolTable:
           installed: {cmds: [opencode2], paths: ["$HOME/.opencode/bin/opencode2"]}
       mise: {tool: "npm:@opencode/cli", options: {allow_builds: ["@opencode/cli"]}}
       needsNode: [linux, darwin, android, windows]   # oh-my-opencode-slim 用 npx 跑
-      deps:
-        # ai-profile(opencode-work、opencode-personal 這些入口)是 python3 腳本
-        python3:
-          install: {linux: [apt, system], darwin: [system], android: [pkg]}
-          apt: [python3]
-          pkg: [python]               # Termux 的 python 套件提供 python3 指令
       rules:
         # 查證(#348、#407):官方只出 macOS、Windows、Linux 版;npm 的 opencode-ai、@opencode/cli 都寫了 os: darwin、linux、win32,
         # Termux 的 Node 是 process.platform = android,npm 不裝
@@ -505,7 +493,7 @@ toolTable:
           state: unsupported
           reason: Node 官方 binary 要系統函式庫 libatomic.so.1（Debian 系的套件是 libatomic1），這台沒有
           aptFix: [libatomic1]
-    # runtime(#341):Python 交給 uv,uv 自己下載專案要的 Python;系統 python3 只給自寫的指令(ai-profile、voice-out-speak),
+    # runtime(#341):Python 交給 uv,uv 自己下載專案要的 Python;系統 python3 只給自寫的指令(voice-out-speak),
     # 寫成用到它的工具的依賴套件(#421)。
     # Linux、Windows、macOS 走 mise(ADR 0005 的 runtime,macOS 從 brew 改來,#386),Termux 照例外走 pkg。勾了 needsUv 的工具也會連帶裝
     uv:

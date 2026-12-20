@@ -38,13 +38,12 @@
 !.config/git/hooks/*
 {{ if has "codex" $tools -}}
 # Codex 的設定(#320),勾了才部署。config.toml 是 modify-template,所有平台同一份(#421)。
-# personal.config.toml、codex-gcp.config.toml 不放:給 ai-profile(codex-personal、codex-gcp,只有 Linux)用
+# personal.config.toml、codex-gcp.config.toml 不放:給 codex --profile 用,只有 Linux
 !.codex
 !.codex/config.toml
 {{ end -}}
 {{ if has "opencode" $tools -}}
 # OpenCode 的設定(#318),勾了才部署。opencode.json 是 modify-template(所有平台同一份,#204)。
-# routes/personal 不放:給 opencode-personal(ai-profile,只有 Linux)用,裡面還有 symlink。
 !.config/opencode
 !.config/opencode/opencode.json
 !.config/opencode/oh-my-opencode-slim.json

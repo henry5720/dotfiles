@@ -1,5 +1,7 @@
 # Codex 與 Claude 的權限設定：哪個組合最接近 Auto Mode
 
+> 後續（[#512](https://github.com/henry5720/dotfiles/issues/512)）：ai-profile 的四個入口與 `routes/personal` 已拿掉，改用 `codex --profile personal` 與 opencode 的 `/models`、`/preset`，見 [codex](../tools/codex.md)、[opencode](../tools/opencode.md)。下面是拿掉前的紀錄。
+
 查證日期：2026-10-09。本機 `codex-cli 0.161.0`、`2.1.295 (Claude Code)`，Ubuntu（非 WSL）。對應 issue #138（map #137）。
 
 **結論**

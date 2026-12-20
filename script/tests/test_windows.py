@@ -40,8 +40,7 @@ WINDOWS_TARGETS = {
     # PowerShell 版的 tools
     ".local/bin/tools.ps1",
 }
-# 勾了 opencode 才部署的設定(#318)。routes/personal 不放:它給 opencode-personal(ai-profile,Linux 的指令)用,
-# 裡面還有 symlink(Windows 沒開 Developer Mode 建不了)
+# 勾了 opencode 才部署的設定(#318)
 OPENCODE_TARGETS = {".config/opencode/opencode.json", ".config/opencode/oh-my-opencode-slim.json"}
 # 勾了 pi 才部署的設定:即時探索 provider 的 extension 與預設模型(settings.json,modify-template)
 PI_TARGETS = {".pi/agent/models.json", ".pi/agent/settings.json", ".pi/agent/extensions/codex-lb.ts"}
@@ -71,7 +70,7 @@ WINDOWS_SCRIPTS = {
     # 略過彙整的「這次裝失敗」(#422,ADR 0006):run_after_,每台都有
     ".chezmoiscripts/zz-install-failed-summary.ps1",
 }
-# 勾了 codex 才部署的設定(#320)。personal.config.toml、codex-gcp.config.toml 不放:給 ai-profile(只有 Linux)用
+# 勾了 codex 才部署的設定(#320)。personal.config.toml、codex-gcp.config.toml 不放:給 codex --profile 用,只有 Linux
 CODEX_TARGETS = {".codex/config.toml"}
 # Codex 自己寫過的 config.toml:codex 加的頂層 key(notify)、信任專案、TUI 計數器、hook,skillshare 寫的 MCP,
 # 使用者在 developer_instructions 自己加的字(多行字串裡有像 table 的一行)

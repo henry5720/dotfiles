@@ -6,6 +6,8 @@
 
 後續：來源從 `instructions/<名字>/` 改成 skillshare 預設的 `extras/<名字>/`，`config.yaml` 不再寫 `source:`（[agent-config#164](https://github.com/henry5720/agent-config/issues/164)）。下面保留決定當時的路徑。
 
+後續：opencode 的 `routes/personal` 隨 ai-profile 拿掉（[#512](https://github.com/henry5720/dotfiles/issues/512)），`agents-md` 不再連到那個目錄。
+
 給模型讀的指令檔（Instructions）分三半管：
 
 | 管什麼 | 在哪 | 怎麼更新 |

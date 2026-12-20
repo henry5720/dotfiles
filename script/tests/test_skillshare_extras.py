@@ -30,7 +30,6 @@ LINKS = {
     # commit 指引:路徑要對上 AGENTS.md 與 opencode.json 引用的位置
     "opencode": {
         ".config/opencode/AGENTS.md": AGENTS_MD,
-        ".config/opencode/routes/personal/AGENTS.md": AGENTS_MD,
         ".config/opencode/commit-instructions.md": OPENCODE_COMMIT,
     },
     "pi": {".pi/agent/AGENTS.md": AGENTS_MD},
@@ -150,7 +149,7 @@ class SkillshareConfigTest(unittest.TestCase):
         self.assertEqual(self.section(out, "targets"),
                          "targets:\n" + CLAUDE_TARGET + CODEX_TARGET + OPENCODE_TARGET + PI_TARGET)
         self.assertEqual(self.extras_paths(out), [
-            "~/.claude", "~/.codex", "~/.config/opencode", "~/.config/opencode/routes/personal", "~/.pi/agent",
+            "~/.claude", "~/.codex", "~/.config/opencode", "~/.pi/agent",
             "~/.config/agent-commit", "~/.claude/rules", "~/.config/opencode",
         ])
         # 來源用 skillshare 預設的 ~/.config/skillshare/extras/<name>/,不寫 source
@@ -161,7 +160,7 @@ class SkillshareConfigTest(unittest.TestCase):
         out = self.run_script(["opencode", "agent-config"])
         self.assertEqual(self.section(out, "targets"), "targets:\n" + OPENCODE_TARGET.replace("      enabled: false\n", ""))
         self.assertEqual(self.extras_paths(out), [
-            "~/.config/opencode", "~/.config/opencode/routes/personal",
+            "~/.config/opencode",
             "~/.config/agent-commit", "~/.config/opencode",
         ])
 
@@ -242,12 +241,6 @@ class SkillshareConfigTest(unittest.TestCase):
         self.assertNotIn("/", out)
         self.assertNotIn(".config\\skillshare", out)
 
-    def test_windows_opencode_skips_personal_route(self):
-        # routes/personal 給只有 Linux 的 opencode-personal 用,Windows 不部署它(#318),Extras 也不連過去
-        self.assertEqual(self.extras_paths(self.run_windows(["opencode", "agent-config"])), [
-            "~\\.config\\opencode", "~\\.config\\agent-commit", "~\\.config\\opencode",
-        ])
-
     def test_windows_matches_linux_for_same_input(self):
         # Windows 沒有 sh,另寫一份 Go template;同一批輸入,輸出要跟 Linux 那份只差路徑
         cases = [
@@ -262,9 +255,7 @@ class SkillshareConfigTest(unittest.TestCase):
             with self.subTest(tools=tools, existing=(existing or "")[:40]):
                 linux = self.run_script(tools, existing or "")
                 win = self.run_windows(tools, None if existing is None else self.windowsify(existing))
-                # Windows 只少 opencode 的 routes/personal 那個目標(見上一個測試)
-                route = "      - path: ~\\.config\\opencode\\routes\\personal\n"
-                self.assertEqual(win, self.windowsify(linux).replace(route, ""))
+                self.assertEqual(win, self.windowsify(linux))
                 self.assertEqual(self.run_windows(tools, win), win)
 
     # ===============================================================
