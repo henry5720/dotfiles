@@ -103,6 +103,7 @@ macOS 沒有容器,改由 GitHub Actions 的 `.github/workflows/macos.yml` 在 m
 檢查清單與環境變數(`E2E_TAG`、`E2E_KEEP`、`AGENT_CONFIG_DIR`)寫在腳本開頭。要驗證從零安裝就跑 e2e,**不要拿自己的家目錄 `chezmoi init` 來試**。
 
 準備合併或安排部署時，先讀 [`docs/agents/verification.md`](docs/agents/verification.md#合併前先選驗證項目) 的 gate 與後補條件；merge 不授權 sync／apply。
+開完 PR 跑 `gh pr merge --auto --merge`，CI 全過 GitHub 自動合併。PR 還有未完成的實機 gate 時不設，由擁有人決定。
 改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、config 樣板的 windows 分支)時，跑相關單元測試與 Windows CI，依該文件[實機清單](docs/agents/verification.md#windows-實機清單)選與改動相關的項目。
 
 照 spec 做(`/implement-spec`)時,每張 ticket 跑什麼、integration 分支併完後跑什麼,見 [`docs/agents/verification.md`](docs/agents/verification.md#照-spec-做implement-spec)。
