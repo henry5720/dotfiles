@@ -58,7 +58,7 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   init-apply:
-    name: init --apply (${{ matrix.use }})
+    name: macOS init --apply (${{ matrix.use }})
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: macos-latest

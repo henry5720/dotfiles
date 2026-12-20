@@ -41,8 +41,8 @@ OLD_PATHS = {
 }
 # 測試 job 與它們固定的 check 名稱（ruleset 靠名字對 check）
 TEST_JOBS = {
-    'macos': {'init-apply': 'init --apply (${{ matrix.use }})'},
-    'windows': {'init-apply': 'init --apply (${{ matrix.use }})'},
+    'macos': {'init-apply': 'macOS init --apply (${{ matrix.use }})'},
+    'windows': {'init-apply': 'Windows init --apply (${{ matrix.use }})'},
     'windows-device-entry': {'native-entry': None},
 }
 # 路徑 -> 哪些 workflow 該跑（原 paths 語意）
