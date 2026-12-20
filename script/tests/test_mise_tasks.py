@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = ROOT / "home/dot_config/mise/conf.d/tasks.toml"
 MISE = shutil.which("mise")
-# 有 pwsh 才跑 cua:up 的 PowerShell(假的 cua-driver);Linux 可用 POWERSHELL_TEST_EXE 指 portable pwsh
+# 有 pwsh 才跑 find_cua 的 PowerShell(假的 cua-driver);Linux 可用 POWERSHELL_TEST_EXE 指 portable pwsh
 PWSH = os.environ.get("POWERSHELL_TEST_EXE") or shutil.which("pwsh")
 
 
@@ -25,10 +25,10 @@ def load_tasks():
         return tomllib.load(f)["tasks"]
 
 
-def cua_up_powershell():
-    """本機 cua:up 交給 powershell -Command 的那段(去掉 cmd 那層和結尾的 exit $c)。"""
-    win = load_tasks()["cua:up"]["run_windows"]
-    return win.split('-Command "', 1)[1].removesuffix('; exit $c"')
+def find_cua_powershell():
+    """cua:remote 送到 Windows 去的「找 cua-driver」那段。"""
+    run = load_tasks()["cua:remote"]["run"]
+    return run.split("find_cua=$(cat <<'PS'\n", 1)[1].split("\nPS\n", 1)[0]
 
 
 # ===============================================================
@@ -125,20 +125,28 @@ class CuaRemoteTest(MiseHome):
     def setUp(self):
         super().setUp()
         # PATH 只放 mise 與任務會用的基本指令,不能有真的 ssh:測試絕不連到任何一台
-        for tool in ("sh", "sed", "iconv", "base64", "tr", "cat", "tail", "date", "cp"):
+        for tool in ("sh", "sed", "iconv", "base64", "tr", "cat", "tail", "date", "cp", "grep"):
             os.symlink(shutil.which(tool), self.bin / tool)
         self.env["PATH"] = str(self.bin)
         self.log = self.dir / "ssh.log"
-        self.pane_text = self.dir / "pane.txt"
+
+    LIST_CODE = r'{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[{"focused":true,"label":"code","number":1,"workspace_id":"w1"}]}}'
+    LIST_CUA = r'{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[{"focused":true,"label":"code","number":1,"workspace_id":"w1"},{"focused":false,"label":"cua","number":2,"workspace_id":"w3"},{"focused":false,"label":"cua-up","number":3,"workspace_id":"w4"}]}}'
 
     def fake_ssh(self, pane_text, create=None, unreachable=False, herdr_missing=False, server_down=False,
-                 timeout=False):
+                 timeout=False, workspaces=None):
         """假的 ssh:記下每次的參數;照 herdr 子指令回固定內容。
 
         unreachable:連不上(ssh 自己 exit 255);herdr_missing:那台叫不到 herdr;
-        server_down:herdr 在、server 沒在跑;timeout:wait-output 等不到結尾標記。
+        server_down:herdr 在、server 沒在跑;timeout:wait-output 等不到結尾標記;
+        workspaces:workspace list 回的內容(預設只有 code)。
+        pane_text 可以是串列:第 N 次 workspace create 之後讀到第 N 個(超過就用最後一個)。
         """
-        self.pane_text.write_text(pane_text)
+        texts = [pane_text] if isinstance(pane_text, str) else pane_text
+        for i, t in enumerate(texts, 1):
+            (self.dir / f"pane.{i}.txt").write_text(t)
+        (self.dir / "pane.last.txt").write_text(texts[-1])
+        (self.dir / "list.json").write_text(self.LIST_CODE if workspaces is None else workspaces)
         (self.dir / "create.json").write_text(self.CREATE if create is None else create)
         ssh = self.bin / "ssh"
         ssh.write_text(f"""#!/bin/sh
@@ -147,9 +155,10 @@ printf '%s\\n' "$*" >> {self.log}
 {"echo herdr: not recognized >&2; exit 1" if herdr_missing else ""}
 case "$*" in
   *"herdr --version"*) echo herdr 0.9.5 ;;
+  *"workspace list"*) {"echo 'herdr server is not running' >&2; exit 1" if server_down else f"cat {self.dir}/list.json"} ;;
   *"workspace create"*) {"echo 'herdr server is not running' >&2; exit 1" if server_down else f"cat {self.dir}/create.json"} ;;
   *"wait-output"*) {"exit 1" if timeout else ":"} ;;
-  *"pane read"*) cat {self.pane_text} ;;
+  *"pane read"*) n=$(grep -c 'workspace create' {self.log}); f={self.dir}/pane.$n.txt; [ -f "$f" ] || f={self.dir}/pane.last.txt; cat "$f" ;;
   *" type "*) cat {self.dir}/remote_out.txt ;;
 esac
 """)
@@ -184,12 +193,10 @@ cp {self.dir}/remote_shot.png "$3"
         self.assertIn("<host>", r.stderr)
         self.assertEqual(self.ssh_calls(), [])
 
-    def test_down_without_a_numeric_pid_refuses_before_connecting(self):
+    def test_screenshot_only_for_call_is_checked_before_connecting(self):
         self.fake_ssh("")
-        for args in (("desktop", "down"), ("desktop", "down", "1;calc")):
-            r = self.remote(*args)
-            self.assertEqual(r.returncode, 2, r.stderr)
-            self.assertIn("PID", r.stderr)
+        r = self.remote("desktop", "ps", "--screenshot", "x.png")
+        self.assertEqual(r.returncode, 2, r.stderr)
         self.assertEqual(self.ssh_calls(), [])
 
     # ===============================================================
@@ -216,32 +223,117 @@ cp {self.dir}/remote_shot.png "$3"
         self.assertNotIn("EncodedCommand", r.stdout)
         calls = self.ssh_calls()
         self.assertTrue(all(c.startswith("-n desktop ") for c in calls), calls)
-        self.assertIn("herdr workspace create", calls[0])
+        self.assertIn("herdr workspace list", calls[0])
+        self.assertIn("herdr workspace create --label cua-ps", calls[1])
         self.assertEqual(calls[-1], "-n desktop herdr workspace close w5")
 
-    def test_down_stops_only_the_given_pid(self):
-        self.fake_ssh("CUA-TASK-BEGIN\nCua Driver daemon stopped\nCUA-TASK-EXIT=0\n")
-        r = self.remote("desktop", "down", "27380")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("stop --expected-pid 27380;", self.sent_powershell())
+    # ===============================================================
+    # up / ps / down:Driver 的壽命綁在 label 為 cua 的 herdr workspace
+    # ===============================================================
+    OFF = "CUA-TASK-BEGIN\nCua Driver daemon is not running\nCUA-TASK-EXIT=1\n"
+    ON = "CUA-TASK-BEGIN\nCua Driver daemon is running\npid: 4242\nCUA-TASK-EXIT=0\n"
+    # down 等 status 變 not running:exit 0 = 收乾淨了,1 = 等不到
+    GONE = "CUA-TASK-BEGIN\nCua Driver daemon is not running\nCUA-TASK-EXIT=0\n"
+    STILL = "CUA-TASK-BEGIN\nCua Driver daemon is running\npid: 4242\nCUA-TASK-EXIT=1\n"
 
-    def test_remote_up_sends_the_same_powershell_as_local_cua_up(self):
-        # 本機 cua:up(cmd 跑 powershell -Command "...; exit $c")和遠端 up 要是同一段,改一邊忘了另一邊會在這裡抓到
-        self.fake_ssh("CUA-TASK-BEGIN\nstarted pid: 4242\nCUA-TASK-EXIT=0\n")
+    def creates(self):
+        return [c for c in self.ssh_calls() if "workspace create" in c]
+
+    def test_up_opens_a_cua_workspace_and_runs_serve_in_the_foreground(self):
+        # 第 1 次 create = 查 status 的臨時 workspace,第 2 次 = cua,第 3 次 = 等 running 的臨時 workspace
+        self.fake_ssh([self.OFF, "", self.ON])
         r = self.remote("desktop", "up")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("started pid: 4242", r.stdout)
-        local = cua_up_powershell()
-        self.assertIn(local, self.sent_powershell())
-        self.assertIn("Start-Process $cua serve -WindowStyle Hidden -PassThru", local)
+        self.assertIn("pid: 4242", r.stdout)
+        self.assertIn("started in herdr workspace cua", r.stdout)
+        self.assertEqual([c.split("--label ")[1].split()[0] for c in self.creates()], ["cua-up", "cua", "cua-up"])
+        runs = [c for c in self.ssh_calls() if "herdr pane run" in c]
+        serve = base64.b64decode(runs[1].split("-EncodedCommand ", 1)[1].rstrip('"')).decode("utf-16-le")
+        self.assertTrue(serve.endswith("if ($cua) { & $cua serve }"), serve)
+        self.assertNotIn("Start-Process", serve)
+        # 兩個臨時 workspace 關了,cua 那個留著
+        closes = [c for c in self.ssh_calls() if "workspace close" in c]
+        self.assertEqual(len(closes), 2)
+        self.assertEqual(self.ssh_calls()[-1], "-n desktop herdr workspace close w5")
 
-    def test_remote_ps_finds_cua_driver_like_local_cua_up(self):
-        # 找 cua-driver 的那段(官方路徑、PATH、缺了報 127)三個動作共用,跟本機 cua:up 一字不差
-        self.fake_ssh("CUA-TASK-BEGIN\nCUA-TASK-EXIT=0\n")
+    def test_up_does_not_reopen_when_cua_workspace_exists(self):
+        self.fake_ssh(self.ON, workspaces=self.LIST_CUA)
+        r = self.remote("desktop", "up")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("pid: 4242", r.stdout)
+        self.assertIn("已經開著(w3)", r.stdout)
+        self.assertFalse(any("--label cua " in c or c.endswith("--label cua") for c in self.creates()))
+        self.assertFalse(any("pane run" in c and "serve" in c for c in self.ssh_calls()))
+
+    def test_up_does_not_take_over_a_driver_started_by_someone_else(self):
+        self.fake_ssh(self.ON)
+        r = self.remote("desktop", "up")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already running, not started by this task", r.stdout)
+        self.assertEqual(len(self.creates()), 1)  # 只有查 status 的臨時 workspace,沒開 cua
+        self.assertEqual(self.ssh_calls()[-1], "-n desktop herdr workspace close w5")
+
+    def test_up_reports_and_closes_the_workspace_when_serve_does_not_come_up(self):
+        # 假 ssh 的 pane read 只看 create 次數,cua pane 的輸出和第 3 次的臨時 workspace 共用同一份
+        self.fake_ssh([self.OFF, "", "CUA-TASK-BEGIN\nserve exited: boom\nCUA-TASK-EXIT=1\n"])
+        r = self.remote("desktop", "up")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("沒在 15 秒內起來", r.stderr)
+        self.assertIn("serve exited: boom", r.stderr)
+        self.assertEqual(self.ssh_calls()[-1], "-n desktop herdr workspace close w5")
+
+    def test_up_with_missing_cua_driver_does_not_open_a_cua_workspace(self):
+        self.fake_ssh("CUA-TASK-BEGIN\nmissing cua-driver: nowhere\nCUA-TASK-EXIT=127\n")
+        r = self.remote("desktop", "up")
+        self.assertEqual(r.returncode, 127)
+        self.assertIn("missing cua-driver", r.stdout)
+        self.assertEqual(len(self.creates()), 1)
+
+    def test_down_closes_only_the_cua_workspace(self):
+        self.fake_ssh(self.GONE, workspaces=self.LIST_CUA)
+        r = self.remote("desktop", "down")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("closed herdr workspace cua (w3)", r.stdout)
+        closes = [c for c in self.ssh_calls() if "workspace close" in c]
+        self.assertEqual(closes, ["-n desktop herdr workspace close w3", "-n desktop herdr workspace close w5"])
+        self.assertNotIn("stop", self.sent_powershell())
+
+    def test_down_without_a_cua_workspace_touches_nothing(self):
+        self.fake_ssh(self.ON)
+        r = self.remote("desktop", "down")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("沒有 label 為 cua 的 workspace", r.stderr)
+        self.assertIn("stop --expected-pid", r.stderr)
+        self.assertEqual(len(self.ssh_calls()), 1)  # 只問了 workspace list
+
+    def test_down_says_so_when_the_driver_is_still_running_after_closing(self):
+        self.fake_ssh(self.STILL, workspaces=self.LIST_CUA)
+        r = self.remote("desktop", "down")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Driver 還在跑", r.stderr)
+
+    def test_ps_shows_status_and_whether_the_cua_workspace_is_open(self):
+        self.fake_ssh(self.ON, workspaces=self.LIST_CUA)
+        r = self.remote("desktop", "ps")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Cua Driver daemon is running", r.stdout)
+        self.assertIn("herdr workspace cua: 開著(w3)", r.stdout)
+        self.fake_ssh(self.ON)
+        r = self.remote("desktop", "ps")
+        self.assertIn("herdr workspace cua: 沒有", r.stdout)
+        self.assertIn("別人起的", r.stdout)
+        self.fake_ssh(self.OFF)
+        r = self.remote("desktop", "ps")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("herdr workspace cua: 沒有", r.stdout)
+        self.assertNotIn("別人起的", r.stdout)
+
+    def test_find_cua_part_is_sent_with_every_action(self):
+        # 找 cua-driver 的那段(官方路徑、PATH、缺了報 127)
+        self.fake_ssh(self.OFF)
         self.remote("desktop", "ps")
-        find = cua_up_powershell().split("if ($cua) {", 1)[0]
-        self.assertIn("Get-Command cua-driver", find)
-        self.assertIn(find, self.sent_powershell())
+        self.assertIn("Get-Command cua-driver", find_cua_powershell())
+        self.assertIn(find_cua_powershell(), self.sent_powershell())
 
     # ===============================================================
     # 失敗時說清楚哪一段壞、結果確不確定
@@ -273,7 +365,7 @@ cp {self.dir}/remote_shot.png "$3"
 
     def test_timeout_says_the_result_is_unknown_and_how_to_check(self):
         self.fake_ssh("CUA-TASK-BEGIN\n", timeout=True)
-        r = self.remote("desktop", "down", "27380")
+        r = self.remote("desktop", "ps")
         self.assertEqual(r.returncode, 1)
         self.assertIn("結果不確定", r.stderr)
         self.assertIn("cua:remote desktop ps", r.stderr)
@@ -312,7 +404,7 @@ cp {self.dir}/remote_shot.png "$3"
         calls = self.ssh_calls()
         self.assertIn(r'-n desktop type "C:\Users\me\AppData\Local\Temp\cua-call-1.txt"', calls)
         self.assertIn(r'-n desktop del "C:\Users\me\AppData\Local\Temp\cua-call-1.txt"', calls)
-        self.assertEqual(calls[-1], "-n desktop herdr workspace close w5")
+        self.assertIn("-n desktop herdr workspace close w5", calls)
         self.assertIn("'{}' | & $cua call list_windows ", self.sent_powershell())
 
     def test_call_output_longer_than_a_pane_read_comes_back_whole(self):
@@ -355,49 +447,20 @@ cp {self.dir}/remote_shot.png "$3"
     # ===============================================================
     # 在錯的平台跑
     # ===============================================================
-    def test_local_up_on_linux_points_to_cua_remote(self):
-        r = self.mise("-C", str(self.home), "run", "cua:up")
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("cua:remote", r.stderr)
+    def test_cua_up_is_gone(self):
+        self.assertNotIn("cua:up", load_tasks())
+        self.assertIn("cua-driver serve", load_tasks()["cua:remote"]["run_windows"])
 
 
-@unittest.skipUnless(PWSH, "這台沒有 pwsh(可設 POWERSHELL_TEST_EXE);cua:up 的 PowerShell 只在 Windows 實機驗")
-class CuaUpPowerShellTest(unittest.TestCase):
-    """cua:up 的 PowerShell 用真 pwsh 跑,cua-driver 是假的。
-
-    只測不必起程序的兩條路:已經在跑、缺 cua-driver。起 Driver 那條要 Start-Process -WindowStyle,
-    只有 Windows 有,靠實機。
-    """
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-        self.bin = self.dir / "bin"
-        self.bin.mkdir()
-        self.log = self.dir / "cua.log"
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def fake_cua_driver(self, status_code):
-        cua = self.bin / "cua-driver"
-        cua.write_text(f'#!/bin/sh\necho "$*" >> {self.log}\necho "fake status"\nexit {status_code}\n')
-        cua.chmod(0o755)
-
-    def up(self):
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.dir), "LOCALAPPDATA": str(self.dir / "appdata")}
-        return subprocess.run([PWSH, "-NoProfile", "-Command", cua_up_powershell() + "; exit $c"],
-                              env=env, capture_output=True, text=True, timeout=60)
-
-    def test_already_running_is_left_alone(self):
-        self.fake_cua_driver(0)
-        r = self.up()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("already running, not started by this task", r.stdout)
-        self.assertNotIn("serve", self.log.read_text())
+@unittest.skipUnless(PWSH, "這台沒有 pwsh(可設 POWERSHELL_TEST_EXE);找 cua-driver 那段 PowerShell 只在 Windows 實機驗完整路徑")
+class FindCuaPowerShellTest(unittest.TestCase):
+    """送到 Windows 的「找 cua-driver」那段用真 pwsh 跑,找不到的路徑不需要 Windows。"""
 
     def test_missing_cua_driver_exits_127_and_says_where_it_looked(self):
-        r = self.up()
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "LOCALAPPDATA": str(Path(tmp) / "appdata")}
+            r = subprocess.run([PWSH, "-NoProfile", "-Command", find_cua_powershell() + "; exit $c"],
+                               env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 127, r.stderr)
         self.assertIn("missing cua-driver", r.stderr)
         self.assertIn("appdata", r.stderr)

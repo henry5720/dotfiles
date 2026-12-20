@@ -55,7 +55,7 @@ chezmoi edit-config && chezmoi apply   # 改 API key、密碼、Git 身分
 | [沒有 root 的機器](docs/how-to/no-root-machine.md) | 不能 `sudo` 的帳號：會自動處理什麼、略過彙整、tailscale 登入、連已配置主機的 key |
 | [終端機字型](docs/how-to/fonts.md) | 圖示變方框、裝 Nerd Font、中文字形、換別的字型 |
 | [Windows 主機](docs/how-to/windows.md) | Windows 上的 chezmoi 部署什麼、裝了哪些工具、PowerShell 怎麼用、Documents 移出 OneDrive |
-| [Windows 本機 Cua Driver](docs/how-to/cua-windows.md) | 用官方 `cua-driver` 和 mise 任務 `cua:up`、`cua:remote` 在本機或從 Linux 起、查、停，SSH 叫不到的原因 |
+| [Windows 本機 Cua Driver](docs/how-to/cua-windows.md) | 用官方 `cua-driver`（本機）和 mise 任務 `cua:remote`（從 Linux）起、查、停，SSH 叫不到的原因 |
 | [Windows 上的 skill](docs/how-to/windows-skills.md) | agent-config 的 skill 哪些在 Windows 不能用、卡在哪 |
 | [WSL 網路](docs/how-to/windows.md#wsl-網路mirrored-與-nat-portproxy) | mirrored 模式、NAT 時的 port 轉發 |
 | [Orca 接 WSL 的 repo](docs/how-to/orca-wsl.md) | Windows 裝的 Orca 開 WSL 的 terminal 和 agent、worktree 建在 WSL |
