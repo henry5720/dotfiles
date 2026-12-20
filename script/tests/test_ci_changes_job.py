@@ -45,6 +45,8 @@ TEST_JOBS = {
     'windows': {'init-apply': 'Windows init --apply (${{ matrix.use }})'},
     'windows-device-entry': {'native-entry': None},
 }
+# matrix job 被跳過時回報的名字不展開 matrix，required check 改看這些沒有 matrix 的彙總 job
+RESULT_JOBS = {'macos': 'macOS result', 'windows': 'Windows result'}
 # 路徑 -> 哪些 workflow 該跑（原 paths 語意）
 CASES = {
     'home/x': {'macos', 'windows'},
@@ -90,12 +92,28 @@ class ChangesJobTest(unittest.TestCase):
                     self.assertNotIn('paths', on.get(ev) or {})
                 self.assertIn('workflow_dispatch', on)
                 self.assertIn('changes', wf['jobs'])
-                self.assertEqual(set(wf['jobs']) - {'changes'}, set(jobs))
+                self.assertEqual(set(wf['jobs']) - {'changes', 'result'}, set(jobs))
                 for job, check_name in jobs.items():
                     j = wf['jobs'][job]
                     self.assertEqual(j['needs'], 'changes')
                     self.assertEqual(j['if'], "needs.changes.outputs.run == 'true'")
                     self.assertEqual(j.get('name'), check_name)
+
+    def test_result_job_gates_matrix_jobs(self):
+        for name, check_name in RESULT_JOBS.items():
+            with self.subTest(name):
+                j = load(name)['jobs']['result']
+                self.assertEqual(j['name'], check_name)
+                self.assertNotIn('strategy', j)
+                self.assertEqual(j['if'], 'always()')
+                self.assertEqual(set(j['needs']), {'changes', *TEST_JOBS[name]})
+                script = j['steps'][-1]['run']
+                for changes, init, ok in [('success', 'success', True), ('success', 'skipped', True),
+                                          ('success', 'failure', False), ('success', 'cancelled', False),
+                                          ('failure', 'skipped', False)]:
+                    r = subprocess.run(['bash', '-ec', script], env={'CHANGES': changes, 'INIT_APPLY': init, 'PATH': '/usr/bin:/bin'},
+                                       capture_output=True)
+                    self.assertEqual(r.returncode == 0, ok, (changes, init))
 
     def test_patterns_equal_old_paths(self):
         for name, old in OLD_PATHS.items():
