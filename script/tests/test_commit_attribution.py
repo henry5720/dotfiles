@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CLAUDE = ROOT / "home/dot_claude/modify_settings.json.tmpl"
 CODEX = ROOT / "home/dot_codex/modify_private_config.toml.tmpl"
 OPENCODE = ROOT / "home/dot_config/opencode/modify_private_opencode.json.tmpl"
-OPENCODE_PERSONAL = ROOT / "home/dot_config/opencode/routes/personal/opencode.json.tmpl"
 CODEX_PERSONAL = ROOT / "home/dot_codex/modify_private_personal.config.toml"
 MODIFY_TARGETS = {CLAUDE: ".claude/settings.json", OPENCODE: ".config/opencode/opencode.json",
                   CODEX: ".codex/config.toml", CODEX_PERSONAL: ".codex/personal.config.toml"}
@@ -96,16 +95,13 @@ class CommitAttributionTest(unittest.TestCase):
         personal = tomllib.loads(self.run_modify(CODEX_PERSONAL))
         self.assertNotIn("developer_instructions", personal)
 
-    def test_opencode_routes_load_one_shared_commit_guide_and_keep_mcp(self):
+    def test_opencode_loads_shared_commit_guide_and_keeps_mcp(self):
         existing = {"mcp": {"fixture": {"type": "remote", "url": "https://example.com/mcp"}}}
         first = self.run_modify(OPENCODE, json.dumps(existing))
         work = json.loads(first)
-        personal = json.loads(self.render(OPENCODE_PERSONAL))
         expected = [str(self.home / ".config/opencode/commit-instructions.md")]
         self.assertEqual(work["instructions"], expected)
-        self.assertEqual(personal["instructions"], expected)
         self.assertEqual(work["mcp"], existing["mcp"])
-        self.assertEqual(personal["policies"][-1], {"action": "provider.use", "resource": "openai", "effect": "allow"})
         self.assertEqual(self.run_modify(OPENCODE, first), first)
 
     def test_scoped_apply_deploys_attribution_settings(self):
@@ -126,10 +122,8 @@ class CommitAttributionTest(unittest.TestCase):
         config = tomllib.loads((self.home / ".codex/config.toml").read_text())
         self.assertIn("Co-authored-by: Codex <noreply@openai.com>", config["developer_instructions"])
         work = json.loads((self.home / ".config/opencode/opencode.json").read_text())
-        personal = json.loads((self.home / ".config/opencode/routes/personal/opencode.json").read_text())
         guide = self.home / ".config/opencode/commit-instructions.md"
         self.assertEqual(work["instructions"], [str(guide)])
-        self.assertEqual(personal["instructions"], [str(guide)])
         subprocess.run(command + ["verify"], check=True, capture_output=True)
 
 

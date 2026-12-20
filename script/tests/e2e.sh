@@ -557,8 +557,6 @@ scenario_ubuntu() {
     check "基底套件 $p 已安裝" "dpkg-query -W -f='\${Status}' $p | grep -q 'install ok installed'"
   done
   check "基底不裝 jq(#421)" "! dpkg-query -W -f='\${Status}' jq 2>/dev/null | grep -q 'install ok installed'"
-  # ai-profile 是 python3 腳本,python3 寫成 codex 的依賴套件(#421);映像本來沒有 python3
-  check "python3 跟著 codex 的依賴套件裝好" "dpkg-query -W -f='\${Status}' python3 | grep -q 'install ok installed'"
   step "e2e 自己的檢查要用的 ${E2E_UBUNTU_TOOLS[*]}(不是基底)" "sudo apt-get update -qq && sudo apt-get install -y -qq ${E2E_UBUNTU_TOOLS[*]} >/dev/null"
   for t in ${TOOLS_FIRST//\// }; do check_tool "$t"; done
   # 選單沒勾 node,勾了 codegraph、playwright-cli 就要自動帶入(mise 的 Node LTS,沒有 nvm,#342)
@@ -602,10 +600,6 @@ scenario_ubuntu() {
   check "有 root:ssh config 沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
     "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/bin/ssh ] && [ ! -e ~/.local/opt/openssh ]"
   check "zshrc 沒被 installer 改動(nvm 等不能往 ~/.zshrc 追加)" "chezmoi verify ~/.zshrc"
-  # Termux 用 .chezmoiignore 排除這支;Ubuntu 上要照常跑(scriptState 記下它的名字就是跑完了)。
-  # 沒有 python3 時它渲染成空的(#421);這台的 python3 是 codex 的依賴套件裝的,所以要有跑
-  check "移除 chezmoi MCP 的 python 腳本有跑" \
-    "chezmoi state dump --format json | jq -e '[.scriptState[].name] | index(\".chezmoiscripts/remove-chezmoi-mcp.py\")'"
   # Termux 字型三件套只給 android;Ubuntu 上什麼都不多。
   check "沒有 ~/.termux/font.ttf" "[ ! -e ~/.termux/font.ttf ] && [ ! -L ~/.termux/font.ttf ]"
   # 全新容器原本沒有這個目錄,chezmoi 也不該為了 android 的 symlink 建出空目錄。
@@ -1561,7 +1555,7 @@ noroot_full_checks() {
   check "沒有 ~/.local/share/mise/installs/node" "[ ! -e ~/.local/share/mise/installs/node ]"
   check_skipped tailscale
   check "已經有 ~/.bash_profile 時不補 ~/.profile" "[ -e ~/.bash_profile ] && [ ! -e ~/.profile ]"
-  # 映像已有基底套件 git、curl 與 codex、opencode 的依賴 python3,libatomic1 不再進 apt 清單(#342),mise 裝的與 zsh 也不算:沒有要 apt 的
+  # 映像已有基底套件 git、curl,libatomic1 不再進 apt 清單(#342),mise 裝的與 zsh 也不算:沒有要 apt 的
   check "略過彙整沒有系統套件(沒有要 apt 的套件)" \
     "! sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log | grep -qF -- '- 系統套件:'"
   check "改由 mise 裝的不在略過彙整(gh、fastfetch、code-server、cloudflared)" \

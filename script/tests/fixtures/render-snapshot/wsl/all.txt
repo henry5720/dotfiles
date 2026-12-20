@@ -62,7 +62,7 @@ zsh starship eza fzf bat ripgrep vim fastfetch btop bottom gh code-server tailsc
 earlyoom headless-chrome windows-mcp
 
 ## 套件清單
-apt/pkg: git curl poppler-utils python3 ffmpeg libatomic1 openssh-server snapclient snapserver vim zsh
+apt/pkg: git curl poppler-utils ffmpeg libatomic1 openssh-server snapclient snapserver python3 vim zsh
 brew: 
 brew cask: 
 winget: 
@@ -902,7 +902,7 @@ skip_env 'windows-mcp' 'windows-mcp 操作的是 Windows 桌面，只裝在 Wind
 # 只有 config.yaml 換掉不會動到各 client 那份:新勾的 client 要 sync 才拿到 skills、MCP,
 # Extras 要 sync 才會建、改、拆連結;有這支,勾選或「改連到哪」只要 chezmoi apply 一步。
 # hash: 93cc73b846338885638ed96392c83d394c865aca5ed48be61f4a448f668dd8ff
-# pinned: 040e3a59a6930dd8bcb16057627a5f9c3b101e8b9850b5e71d087472503ae442
+# pinned: f5207fdf40ac8cfe9de0317658a709884b5f1539a765f2c9d07027032d9cfe3a
 #
 # 新機器上 install-agent-config(字母序在前)的 sync --all 已經做過,這裡再跑一次無害。
 set -eu
@@ -1003,7 +1003,7 @@ skip_fail() {  # skip_fail <工具或步驟> <之後怎麼補>
 }
 
 base="" tools=""
-for pkg in git curl poppler-utils python3 ffmpeg libatomic1 openssh-server snapclient snapserver vim zsh; do
+for pkg in git curl poppler-utils ffmpeg libatomic1 openssh-server snapclient snapserver python3 vim zsh; do
   dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' && continue
   case " git curl " in
     *" $pkg "*) base="$base $pkg" ;;

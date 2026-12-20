@@ -1,6 +1,6 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- /*
-共用 ~/.codex 的 personal profile(ai-profile 的 codex-personal 用 --profile personal 疊在 config.toml 上);
+共用 ~/.codex 的 personal profile(codex --profile personal 疊在 config.toml 上,用官方 ChatGPT 帳號);
 只管理 model／provider／login,不碰 base gateway、credential 或 state。
 照 chezmoi 官方的 modify-template:現有檔案是 .chezmoi.stdin,不靠 sh、python3(#421)。
 

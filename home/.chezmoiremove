@@ -12,11 +12,9 @@
 # 腳本 clone 的、只有 dot_zshrc 會載入它,刪掉不影響別的東西;chezmoi 移除 target 的官方做法就是列在這裡。
 .config/zsh/wakatime-zsh-plugin
 # local-artifact-intake skill 和強制載入它的 orchestrator 附加規則拿掉了(#209):
-# gateway 的 GPT 已經能直接讀 PDF。personal route 指到 oh-my-opencode-slim 目錄的 symlink 只為了
-# 共用這份附加規則,一起拿掉;oh-my-opencode-slim 目錄本身留著(OmO 自己可能也放東西)。
+# gateway 的 GPT 已經能直接讀 PDF。oh-my-opencode-slim 目錄本身留著(OmO 自己可能也放東西)。
 .config/opencode/skills/local-artifact-intake
 .config/opencode/oh-my-opencode-slim/orchestrator_append.md
-.config/opencode/routes/personal/oh-my-opencode-slim
 # skill chrome-mcp 改名 remote-chrome,指令跟著改名;舊 symlink 指向的 skill 目錄已不存在,留著只會是斷掉的連結。
 .local/bin/chrome-mcp
 .local/bin/chrome-headless
@@ -45,5 +43,11 @@
 .local/bin/personal-chrome-attach
 # 舊名的網頁 shell 指令改名 ttyd-serve,只起 ttyd,分享改打 remote-access funnel(#381)。
 .local/bin/share-shell
-# OpenCode 2 不讀 tui.jsonc(#407),personal route 指過去的 symlink 沒有作用;TUI plugin 改走 cli.json 的 symlink。
-.config/opencode/routes/personal/tui.jsonc
+# ai-profile 的四個入口拿掉(#512):改用 codex --profile 與 opencode 的 /models、/preset。
+# 指令、symlink 和 opencode 的 personal route 整個目錄(裡面還有指回 global 的 symlink)一起清。
+.local/bin/ai-profile
+.local/bin/codex-work
+.local/bin/codex-personal
+.local/bin/opencode-work
+.local/bin/opencode-personal
+.config/opencode/routes/personal
