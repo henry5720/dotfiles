@@ -125,7 +125,7 @@ class CuaRemoteTest(MiseHome):
     def setUp(self):
         super().setUp()
         # PATH 只放 mise 與任務會用的基本指令,不能有真的 ssh:測試絕不連到任何一台
-        for tool in ("sh", "sed", "iconv", "base64", "tr", "cat", "tail"):
+        for tool in ("sh", "sed", "iconv", "base64", "tr", "cat", "tail", "date", "cp"):
             os.symlink(shutil.which(tool), self.bin / tool)
         self.env["PATH"] = str(self.bin)
         self.log = self.dir / "ssh.log"
@@ -142,7 +142,7 @@ class CuaRemoteTest(MiseHome):
         (self.dir / "create.json").write_text(self.CREATE if create is None else create)
         ssh = self.bin / "ssh"
         ssh.write_text(f"""#!/bin/sh
-echo "$*" >> {self.log}
+printf '%s\\n' "$*" >> {self.log}
 {"echo 'ssh: Could not resolve hostname' >&2; exit 255" if unreachable else ""}
 {"echo herdr: not recognized >&2; exit 1" if herdr_missing else ""}
 case "$*" in
@@ -150,9 +150,18 @@ case "$*" in
   *"workspace create"*) {"echo 'herdr server is not running' >&2; exit 1" if server_down else f"cat {self.dir}/create.json"} ;;
   *"wait-output"*) {"exit 1" if timeout else ":"} ;;
   *"pane read"*) cat {self.pane_text} ;;
+  *" type "*) cat {self.dir}/remote_out.txt ;;
 esac
 """)
         ssh.chmod(0o755)
+        # 假的 scp:把預備好的「截圖」複製到目的地
+        (self.dir / "remote_shot.png").write_bytes(b"\x89PNG fake")
+        scp = self.bin / "scp"
+        scp.write_text(f"""#!/bin/sh
+printf '%s\\n' "scp $*" >> {self.log}
+cp {self.dir}/remote_shot.png "$3"
+""")
+        scp.chmod(0o755)
 
     def ssh_calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
@@ -275,6 +284,73 @@ esac
         r = self.remote("desktop", "ps")
         self.assertEqual(r.returncode, 0)
         self.assertIn("截斷", r.stderr)
+
+    # ===============================================================
+    # call:輸出寫檔再讀回、截圖 scp 回來、JSON 從 stdin 傳
+    # ===============================================================
+    CALL_PANE = ("CUA-TASK-BEGIN\nCUA-TASK-OUT=C:\\Users\\me\\AppData\\Local\\Temp\\cua-call-1.txt\n"
+                 "CUA-TASK-SHOT=C:\\Users\\me\\AppData\\Local\\Temp\\cua-call-1.png\nCUA-TASK-EXIT=0\n")
+
+    def fake_call(self, pane=None, out=b"\xef\xbb\xbf[{\"title\":\"\xe8\xa8\x98\xe4\xba\x8b\xe6\x9c\xac\"}]\r\n"):
+        self.fake_ssh(self.CALL_PANE if pane is None else pane)
+        (self.dir / "remote_out.txt").write_bytes(out)
+
+    def test_call_arguments_are_checked_before_connecting(self):
+        self.fake_call()
+        for args in (("desktop", "call"), ("desktop", "call", "list_windows;calc"), ("desktop", "call", "a b"),
+                     ("desktop", "ps", "--screenshot", "x.png")):
+            with self.subTest(args=args):
+                r = self.remote(*args)
+                self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(self.ssh_calls(), [])
+
+    def test_call_reads_the_output_file_back_without_bom_and_deletes_it(self):
+        self.fake_call("".join(l for l in self.CALL_PANE.splitlines(True) if "SHOT" not in l))
+        r = self.remote("desktop", "call", "list_windows")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), '[{"title":"記事本"}]')
+        calls = self.ssh_calls()
+        self.assertIn(r'-n desktop type "C:\Users\me\AppData\Local\Temp\cua-call-1.txt"', calls)
+        self.assertIn(r'-n desktop del "C:\Users\me\AppData\Local\Temp\cua-call-1.txt"', calls)
+        self.assertEqual(calls[-1], "-n desktop herdr workspace close w5")
+        self.assertIn("'{}' | & $cua call list_windows ", self.sent_powershell())
+
+    def test_call_output_longer_than_a_pane_read_comes_back_whole(self):
+        self.fake_call(out=b"".join(b"line %d\r\n" % i for i in range(5000)))
+        r = self.remote("desktop", "call", "get_window_state", '{"pid":1}')
+        self.assertEqual(r.stdout.splitlines()[-1], "line 4999")
+        self.assertEqual(len(r.stdout.splitlines()), 5000)
+
+    def test_call_json_goes_through_stdin_with_every_single_quote_doubled(self):
+        self.fake_call()
+        self.remote("desktop", "call", "type_text", "{\"text\":\"it's ‘a’ ‚b‛\"}")
+        sent = self.sent_powershell()
+        self.assertIn("'{\"text\":\"it''s ‘‘a’’ ‚‚b‛‛\"}' | & $cua call type_text", sent)
+
+    def test_call_passes_the_tool_exit_code_through(self):
+        self.fake_call("CUA-TASK-BEGIN\nCUA-TASK-OUT=C:\\t\\o.txt\nCUA-TASK-EXIT=3\n", out=b"error: no such tool\r\n")
+        r = self.remote("desktop", "call", "nope")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("error: no such tool", r.stdout)
+
+    def test_call_screenshot_is_copied_back_and_deleted_on_the_host(self):
+        self.fake_call()
+        shot = self.dir / "shot.png"
+        r = self.remote("desktop", "call", "get_desktop_state", "--screenshot", str(shot))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(shot.read_bytes(), b"\x89PNG fake")
+        self.assertIn("--screenshot-out-file $s", self.sent_powershell())
+        calls = self.ssh_calls()
+        self.assertIn(f"scp -q desktop:C:/Users/me/AppData/Local/Temp/cua-call-1.png {shot}", calls)
+        self.assertIn(r'-n desktop del "C:\Users\me\AppData\Local\Temp\cua-call-1.png"', calls)
+
+    def test_call_waits_longer_than_the_other_actions(self):
+        self.fake_call()
+        self.remote("desktop", "call", "click")
+        self.remote("desktop", "ps")
+        waits = [c for c in self.ssh_calls() if "wait-output" in c]
+        self.assertIn("--timeout 120000", waits[0])
+        self.assertIn("--timeout 60000", waits[1])
 
     # ===============================================================
     # 在錯的平台跑

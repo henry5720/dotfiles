@@ -32,13 +32,16 @@
 | Linux | 起 | `mise -C $HOME run cua:remote desktop up` | 在 desktop 跑跟 `cua:up` 一樣的步驟，印 PID |
 | Linux | 查 | `mise -C $HOME run cua:remote desktop ps` | 官方 `status` 的輸出和 exit code（在跑 0、沒在跑 1） |
 | Linux | 停 | `mise -C $HOME run cua:remote desktop down <PID>` | 官方 `stop --expected-pid <PID>`；PID 對不上就不停，exit 1 |
+| Linux | 呼叫工具 | `mise -C $HOME run cua:remote desktop call list_windows '{}' [--screenshot <檔>]` | 官方 `call` 的輸出和 exit code；`--screenshot` 把截圖存到 Linux 的 `<檔>` |
 
 - 主機（`desktop`、`laptop`）是 SSH alias，一定要給，沒給 mise 會報 `Missing required arg: <host>`。`down` 沒給 PID 或不是數字，不連線、exit 2。
-- `cua:remote` 每次在那台開一個自己的 herdr workspace（`cua-up`、`cua-ps`、`cua-down`），跑完就關，不碰別人的 pane。起的 Driver 不跟著 workspace 關掉。
+- `call` 的工具名只收英數字和 `_`，不合就不連線、exit 2；JSON 可省略（當 `{}`），一律從 stdin 傳給官方 `call`（PowerShell 5.1 會吃掉引數裡的引號），JSON 裡的單引號（含彎單引號）任務會幫你跳脫。
+- `call` 的輸出由那台寫成暫存檔，再用 `ssh type` 讀回、讀完刪掉，所以 `get_window_state` 的長元件樹不會被截斷。`--screenshot` 是官方 `--screenshot-out-file` 存在那台，再 `scp` 回來並刪掉那台的檔；只能用在 `call`。
+- `cua:remote` 每次在那台開一個自己的 herdr workspace（`cua-up`、`cua-ps`、`cua-down`、`cua-call`），跑完就關，不碰別人的 pane。起的 Driver 不跟著 workspace 關掉。
 - 失敗時傳回非零 exit code，說是哪一段壞，不會幫你裝或起：本機缺 `ssh`（exit 127）、SSH 連不上（exit 1）、那台沒有 herdr（exit 127）、
   那台的 herdr server 沒在跑（exit 1）、官方路徑和 PATH 上都找不到 `cua-driver`（exit 127，訊息列出找過的路徑）。
 - 跑錯平台會報錯、exit 2：Linux 上跑 `cua:up` 會提示改用 `cua:remote`，Windows 上跑 `cua:remote` 會提示改用 `cua:up`。
-- 一次最多等 60 秒；超過就印 pane 最後 40 行、exit 1，workspace 照樣關掉。這時結果不確定（`down` 可能已經停了），
+- `up`、`ps`、`down` 最多等 60 秒，`call` 最多等 120 秒（desktop 實測 `list_windows`、`get_desktop_state`、約 600KB 的 `get_window_state` 都在 10 秒內，點擊類沒量過）；超過就印 pane 最後 40 行、exit 1，workspace 照樣關掉。這時結果不確定（`down` 可能已經停了，`call` 的暫存檔可能還留在那台的 `%TEMP%\cua-call-*`），
   用 `cua:remote <host> ps` 確認。讀回的輸出找不到開頭標記時會說輸出被截斷，exit code 仍照實際結果。
 
 ## 起、查、用、停
@@ -89,7 +92,7 @@ Driver 被別的程式關掉（實測用 `Stop-Process -Force` 模擬）後，`s
 | 停（`stop --expected-pid`） | 不行：os error 233 | 可以 |
 | 傳檔、讀輸出檔、刪暫存 | 可以（`scp`、`type`） | 不需要 |
 
-`cua:remote`（見[〈用 mise 任務〉](#用-mise-任務)）就是照下面的步驟做；要跑任務沒包的指令（例如 `call`）時再手動做。
+`cua:remote`（見[〈用 mise 任務〉](#用-mise-任務)）就是照下面的步驟做；要跑任務沒包的官方指令時再手動做。
 
 步驟（從 Linux，`<host>` 是 SSH alias，例如 `desktop`）：
 
@@ -130,7 +133,7 @@ Driver 被別的程式關掉（實測用 `Stop-Process -Force` 模擬）後，`s
 ## 新舊入口對照
 
 舊入口是 agent-config 裡 skill 附帶的 `remote-access`、`device-access` CLI。兩邊起的都是同一支官方 `cua-driver`，差在怎麼叫到它。
-2026-12-19 判定（[dotfiles #494](https://github.com/henry5720/dotfiles/issues/494)）：Windows 本機的舊入口已經有替代，標 Deprecated；從 Linux 的舊入口因為 `call` 還沒有替代，整組保留。
+2026-12-19 判定（[dotfiles #494](https://github.com/henry5720/dotfiles/issues/494)）：Windows 本機的舊入口已經有替代，標 Deprecated；從 Linux 的舊入口原本因為 `call` 還沒有替代而保留，[dotfiles #497](https://github.com/henry5720/dotfiles/issues/497) 加了 `cua:remote call` 之後也標 Deprecated。
 Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然能用；正式移除另開 ticket。
 
 | 在哪裡 | 動作 | 新入口（先用） | 舊入口 | 舊入口狀態 |
@@ -138,18 +141,18 @@ Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然
 | 任何一台 | 找有哪些操作 | `mise -C $HOME tasks ls --global --json` | `device-access devices`（離線名錄，不只 CUA） | 保留 |
 | Windows 桌面 | 起 | `mise -C $HOME run cua:up` | `device-access up cua --local`（`remote-access` 同名） | Deprecated |
 | Windows 桌面 | 查、停、用 | 官方 `cua-driver status`、`stop --expected-pid <PID>`、`call` | `device-access ps\|down\|call cua --local` | Deprecated |
-| Linux | 起、查、停 | `mise -C $HOME run cua:remote <host> up\|ps\|down <PID>` | `remote-access up\|ps\|down cua <host>` | 保留：舊 `call` 要先用舊 `up` |
-| Linux | `call`（視窗清單、點擊、截圖） | 沒有一行指令：照[〈從 Linux 遠端用（經 herdr）〉](#從-linux-遠端用經-herdr)手動 | `remote-access call cua <host> <tool> '<json>' [--screenshot <檔>]`（`device-access` 同名） | 保留：沒有替代 |
+| Linux | 起、查、停 | `mise -C $HOME run cua:remote <host> up\|ps\|down <PID>` | `remote-access up\|ps\|down cua <host>` | Deprecated |
+| Linux | `call`（視窗清單、點擊、截圖） | `mise -C $HOME run cua:remote <host> call <tool> '<json>' [--screenshot <檔>]` | `remote-access call cua <host> <tool> '<json>' [--screenshot <檔>]`（`device-access` 同名） | Deprecated |
 
 能力和限制的差別：
 
 | 項目 | 新入口 | 舊入口 |
 |---|---|---|
 | 要什麼才能用 | chezmoi 部署的 mise 任務；遠端那台的 herdr | agent-config 的 skill；私人 `services.yaml` 裡的 `cua`（本機還要 `cua.local_windows: true`）；遠端那台的 herdr |
-| 遠端那台的 herdr workspace | 每次開 `cua-up`／`cua-ps`／`cua-down`，跑完就關 | `remote-access-cua` 一直開著，`down` 才關 |
+| 遠端那台的 herdr workspace | 每次開 `cua-up`／`cua-ps`／`cua-down`／`cua-call`，跑完就關 | `remote-access-cua` 一直開著，`down` 才關 |
 | 查狀態 | 官方 `status`：在不在跑、PID | 只跑 `health_report` 的 3 項，印分類 |
 | 停 | 只停 PID 對得上的那個，PID 由 `up` 印出 | 只停自己紀錄裡的那個，不用記 PID |
-| 截圖回到 Linux | 自己 `scp` | `call --screenshot <檔>` 直接存到 Linux |
+| 截圖回到 Linux | `call --screenshot <檔>`，任務幫你 `scp` 回來並刪掉那台的檔 | `call --screenshot <檔>` 直接存到 Linux |
 | 從原生 Windows 的 launcher 起 | 不經 launcher，`cua:up` 結束後 Driver 還在（實測） | `up cua --local` 經 launcher 起，launcher 結束時可能把 Driver 一起清掉（[dotfiles #486](https://github.com/henry5720/dotfiles/issues/486)，CI 重現） |
 
 兩條入口不要混著停：新入口 `down <PID>` 會停掉 PID 對得上的 Driver，不管是誰起的；舊入口 `down` 只停自己紀錄裡的，新入口起的它不會停。換入口前，先用起它的那條入口停掉。
