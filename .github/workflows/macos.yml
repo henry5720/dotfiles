@@ -12,14 +12,8 @@ name: macOS
 
 on:
   pull_request:
-    paths:
-      - 'home/**'
-      - '.github/workflows/macos.yml'
   push:
     branches: [main]
-    paths:
-      - 'home/**'
-      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 # 同一個 PR 又 push 時取消還在跑的舊一輪,只跑最新的(公開 repo 的標準 runner 不計費,這是為了省時間)
@@ -31,8 +25,42 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          patterns=(
+            'home/**'
+            '.github/workflows/macos.yml'
+          )
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo run=true >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          shopt -s globstar extglob
+          run=false
+          while IFS= read -r f; do
+            for p in "${patterns[@]}"; do
+              # shellcheck disable=SC2053
+              [[ $f == $p ]] && { run=true; break 2; }
+            done
+          done < <(git diff --name-only "$BASE" "$HEAD")
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   init-apply:
     name: init --apply (${{ matrix.use }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
