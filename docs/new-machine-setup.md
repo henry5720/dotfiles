@@ -174,7 +174,7 @@ gh ssh-key add $HOME\.ssh\henry5720.pub --title "<這台的名字>"
 - `gh ssh-key add` 回 `HTTP 404` 或說缺 `admin:public_key`：登入時沒拿這個 scope，跑 `gh auth refresh -h github.com -s admin:public_key` 補上再重跑。
 - `ssh -T git@github.com` 回 `successfully authenticated` 就對了。
 - 要讓這台 ssh 進別台：把 `~/.ssh/henry5720.pub` 那一行加進 repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml)，commit、push。
-  Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 就認得它，見[authorized_keys 由公鑰清單決定](how-to/remote-access/sshd.md#authorized_keys-由公鑰清單決定)。
+  有 age key 的 Linux、WSL（勾了 openssh-server）、原生 Termux，下次 `chezmoi apply` 就認得它；init 時 age key 留空的機器不管 authorized_keys，要手動放，見[authorized_keys 由公鑰清單決定](how-to/remote-access/sshd.md#authorized_keys-由公鑰清單決定)。
   其他照[公鑰放哪、權限](how-to/remote-access/sshd.md#公鑰放哪權限)手動放；Windows 的管理員帳號不在 `~/.ssh`。
 - 公鑰清單只放本人裝置的 key；GitHub 帳號的 key 只管 push，不決定誰能登入。公司或客戶發的 key 不加到 GitHub、不進清單，放到要用它的那台，由 ssh config 指定給要用它的主機。
 
