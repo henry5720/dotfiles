@@ -780,7 +780,7 @@ skip_env 'node' 'Node 官方 binary 要系統函式庫 libatomic.so.1（Debian �
 # 只有 config.yaml 換掉不會動到各 client 那份:新勾的 client 要 sync 才拿到 skills、MCP,
 # Extras 要 sync 才會建、改、拆連結;有這支,勾選或「改連到哪」只要 chezmoi apply 一步。
 # hash: 93cc73b846338885638ed96392c83d394c865aca5ed48be61f4a448f668dd8ff
-# pinned: 90d8ee7a7eb82468e175d80a952fbaa895007251759cbbac59c79eaba56347ed
+# pinned: 46805ec7ed8d9cc65765758946363823b4ab7d815d17bef19f6d118d8bca903a
 #
 # 新機器上 install-agent-config(字母序在前)的 sync --all 已經做過,這裡再跑一次無害。
 set -eu

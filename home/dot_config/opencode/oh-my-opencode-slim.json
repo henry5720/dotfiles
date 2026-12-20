@@ -179,7 +179,7 @@
         "@agentclientprotocol/claude-agent-acp"
       ],
       "description": "Claude Code specialist；由 OMO 依任務自行決定是否委派。",
-      "wrapperModel": "codex-lb-gcp/gpt-6-luna",
+      "wrapperModel": "opencode-go/gpt-6-luna",
       "permissionMode": "ask",
       "timeoutMs": 0
     }

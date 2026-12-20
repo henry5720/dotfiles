@@ -864,7 +864,7 @@ exit 0
 
 ### .chezmoiscripts/run_onchange_after_sync-skillshare.ps1.tmpl
 # hash: 74b09b2f8729ec45c21a16f6a758161398ea3f2b8c1bc9a46cc48ee76182b810
-# pinned: 8d6dfcb7288d618544b49b2e97eacbee58e295f8b950b3cacaf7e0b1c580a992
+# pinned: 7ea00f1908a3f2f76bda5342aaecf99c59194e34af22d64f01703b3e2b37f42f
 $env:PSModulePath = (($env:PSModulePath -split ';') | Where-Object { $_ -notmatch '\\PowerShell\\|\\Microsoft\.PowerShell_' }) -join ';'
 function T([string]$b64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) }
 

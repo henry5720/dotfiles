@@ -662,7 +662,7 @@ skip_env 'windows-mcp' 'windows-mcp 操作的是 Windows 桌面，只裝在 Wind
 # 只有 config.yaml 換掉不會動到各 client 那份:新勾的 client 要 sync 才拿到 skills、MCP,
 # Extras 要 sync 才會建、改、拆連結;有這支,勾選或「改連到哪」只要 chezmoi apply 一步。
 # hash: 93cc73b846338885638ed96392c83d394c865aca5ed48be61f4a448f668dd8ff
-# pinned: 49390e8dede952c7b3fde1ce0c0b43b36a05a5807b2d10cfb07b2dcc33bbc056
+# pinned: 040e3a59a6930dd8bcb16057627a5f9c3b101e8b9850b5e71d087472503ae442
 #
 # 新機器上 install-agent-config(字母序在前)的 sync --all 已經做過,這裡再跑一次無害。
 set -eu
