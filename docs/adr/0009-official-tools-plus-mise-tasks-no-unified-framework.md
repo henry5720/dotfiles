@@ -10,7 +10,7 @@
 決定：不再用統一框架。承接 [ADR 0008](0008-reuse-official-tools.md)，分三層：
 
 1. 官方工具能直接做的，直接用官方工具。
-2. 人和 agent 都會重複做、容易做錯的組合，做成 dotfiles 的 mise 全域任務，照「想做的事」命名（`share`、`unshare`、`forward`），不照工具命名。
+2. 人和 agent 都會重複做、容易做錯的組合，做成 dotfiles 的 mise 全域任務，照「想做的事」命名（例如 `cua:remote`），不照工具命名。`share`、`unshare`、`forward` 試做過就刪了：官方的 `tailscale funnel`、`cloudflared tunnel --url`、`ssh -N -L` 本來就前景跑、Ctrl+C 就收，包成背景任務反而要自己記狀態、自己收尾，所以改成文件裡的一行官方指令。
 3. 官方缺的那一塊才自製，放進管那個工具用法的 skill（agent-config）。
 
 「服務」的定義也一併統一：跑在某台、讓別台透過 port 或 stdio 使用的程式，見 [GLOSSARY](../../GLOSSARY.md)。

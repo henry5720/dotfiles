@@ -18,13 +18,13 @@
   一定要另一個 `--user-data-dir`（[Chrome 官方說明](https://developer.chrome.com/blog/remote-debugging-port)）。
   日常 profile 只能靠插件接。插件裝在獨立 profile 也行：你不在 tailnet、開不了 9222 的 ssh 轉發時，就走插件。
 - **chrome-devtools-mcp 只看 9222**：它的設定寫死 `127.0.0.1:9222`，所以當下佔著 9222 的那支 Chrome 就是它查的那支。
-  `playwright-cli attach --cdp` 接哪個 port 都行：每台用 `--local-port` 各轉到一個 18000–18099 裡沒被佔的 port，好幾台的獨立 profile 能同時接。
+  `playwright-cli attach --cdp` 接哪個 port 都行：每台用 `ssh -L` 各轉到一個 18000–18099 裡沒被佔的 port，好幾台的獨立 profile 能同時接。
 
 ## port 與驗證
 
 | port | 是什麼 | 誰定的 | 驗證 |
 |---|---|---|---|
-| 9222 | Chrome 的 CDP（headless 或獨立 profile） | 慣例（Chrome 沒有預設，要自己給 `--remote-debugging-port`）；我們固定用它，因為 `mcp.yaml` 寫死。`forward` 轉到已配置主機時另挑 18000–18099 的 port，見[獨立 profile](#獨立-profile讓-agent-控你看得到的-chrome) | **沒有**：連得到就能操作整支 Chrome，包括它的登入 |
+| 9222 | Chrome 的 CDP（headless 或獨立 profile） | 慣例（Chrome 沒有預設，要自己給 `--remote-debugging-port`）；我們固定用它，因為 `mcp.yaml` 寫死。ssh `-L` 轉到已配置主機時另挑 18000–18099 的 port，見[獨立 profile](#獨立-profile讓-agent-控你看得到的-chrome) | **沒有**：連得到就能操作整支 Chrome，包括它的登入 |
 | 9377 | `playwright-cli show`（看 agent 的畫面、接手） | 我們選的（`show --port` 沒有預設，`0` 是隨機） | **沒有**：連得到就能操作 |
 | 9555 | 插件的 relay | 我們選的（relay 本身每次隨機；tailnet 內 `playwright-extension-attach` 轉到這台的 9555，ssh 指令才能固定；tailnet 外是你那台的 `cloudflared access tcp` 聽 9555） | connect 網址裡的隨機路徑，拿到完整網址就能接；你在插件畫面按允許（tailnet 內可設插件的 token 省掉這步） |
 | 1080 | 反向 SOCKS（借你的網路） | SOCKS 的慣例 port | **沒有** |
@@ -167,22 +167,20 @@ Register-ScheduledTask -TaskName chrome-agent -Action $action -Principal $princi
 # agent（已配置主機）：叫起 Chrome（那台 9222 已經有 Chrome 在聽就跳過這行）
 ssh <個人電腦> schtasks /run /tn chrome-agent
 # 把個人電腦的 9222 轉到這台 18000-18099 裡沒被佔的 port（-L，只綁 127.0.0.1，你不用開 -R）。前景跑，agent 放背景；結束它就收
-mise -C $HOME run forward <個人電腦> 9222 --local-port 18001
-# 要用 chrome-devtools-mcp 查這台：改轉到這台的 9222（同時只能一台；9222 被佔就報錯，不換 port）
-mise -C $HOME run forward <個人電腦> 9222
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18001:127.0.0.1:9222 <個人電腦>
+# 要用 chrome-devtools-mcp 查這台：改轉到這台的 9222（同時只能一台；9222 被佔 ssh 就報錯，不換 port）
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9222:127.0.0.1:9222 <個人電腦>
 # 確認接到的是那台的 Chrome（有 webSocketDebuggerUrl，User-Agent 不是 HeadlessChrome）
 curl -s --max-time 3 127.0.0.1:18001/json/version
-# 用完：結束 forward 那個背景工作，只關這台的轉發，Chrome 和分頁留在你的桌面
+# 用完：結束那個 ssh 背景工作，只關這台的轉發，Chrome 和分頁留在你的桌面
 ```
 
 好幾台個人電腦可以同時 `up`，每台各一個 port，agent 每台開一個 `playwright-cli -s=<那台的 Host>` 的 session，一台斷線不影響其他台。
 agent 照的步驟在 agent-config 的 [browser-sop〈同時接多台〉](https://github.com/henry5720/agent-config/blob/main/skills/browser-sop/SKILL.md#同時接多台)，為什麼不做 chrome-devtools-mcp 的多台版見 [agent-config ADR 0002](https://github.com/henry5720/agent-config/blob/main/docs/adr/0002-browser-multi-host-uses-playwright-cli-sessions.md)。
 
-`forward` 是這個 repo 的 mise 全域任務（`home/dot_config/mise/conf.d/tasks.toml`），Linux、Windows 都能跑；它只轉發，不叫 Chrome、不比對。
-
 - 怎麼確認：你的桌面跳出 Chrome 視窗，`curl` 印得出 `webSocketDebuggerUrl`、User-Agent 不是 HeadlessChrome。
   2026-11-26 在 henry-laptop 實測：Chrome 開在 session 2（不是 0）、9222 在聽；`schtasks /run` 在 Chrome 已開著時不會多開一支（`MultipleInstances IgnoreNew`）。
-- 那台已經有 Chrome 在聽 9222（例如你從桌面開的）：不用叫 task，直接 `forward`。
+- 那台已經有 Chrome 在聽 9222（例如你從桌面開的）：不用叫 task，直接開上面的 ssh。
 - `schtasks /run` 報找不到 `chrome-agent`：照上面的 PowerShell 建。
 - 你沒登入那台桌面時 task 開不了 Chrome（Interactive 的限制），先登入再跑。
 - 不要了：`Unregister-ScheduledTask -TaskName chrome-agent -Confirm:$false`。
@@ -191,15 +189,15 @@ agent 照的步驟在 agent-config 的 [browser-sop〈同時接多台〉](https:
     `[Security.Principal.WindowsIdentity]::GetCurrent().Name` 可以（2026-11-26 henry-laptop）。
   - 自己改寫時變數別叫 `$args`、`$profile`：那是 PowerShell 的自動變數，會被蓋掉。
 
-**連線**：個人電腦的 9222 → 已配置主機的 9222（你在桌面開的，由你開 `-R`）；用上面的 task 叫起的，由 agent 的 `forward` 開到 `--local-port` 給的 port（[怎麼打](README.md#ssh-轉發怎麼讀)）。只能走 ssh，見[能怎麼連](#能怎麼連)。
+**連線**：個人電腦的 9222 → 已配置主機的 9222（你在桌面開的，由你開 `-R`）；用上面的 task 叫起的，由 agent 的 `ssh -L` 開到本機挑的 port（[怎麼打](README.md#ssh-轉發怎麼讀)）。只能走 ssh，見[能怎麼連](#能怎麼連)。
 
 **已配置主機（agent）接上**：
 
 ```bash
 # 只有你自己開 -R 時要做：確認接到的是你的 Chrome（有 webSocketDebuggerUrl，而且 User-Agent 不是 HeadlessChrome）
-# 走 forward 時 9222 換成 --local-port 給的 port
+# 走 ssh -L 時 9222 換成 -L 左邊那個本機 port
 curl -s --max-time 3 127.0.0.1:9222/json/version
-# 接上那支 Chrome，之後用 -s=<session> 操作它；`forward` 開的，9222 換成 `--local-port` 的 port
+# 接上那支 Chrome，之後用 -s=<session> 操作它；`ssh -L` 開的，9222 換成本機那個 port
 playwright-cli -s=<session> attach --cdp=http://127.0.0.1:9222
 # 開新分頁做事，別 goto 蓋掉你正在看的那頁
 playwright-cli -s=<session> tab-new <網址>
@@ -208,7 +206,7 @@ playwright-cli -s=<session> tab-list
 ```
 
 - 怎麼確認：`tab-list` 列得出你開著的分頁。2026-11-05 在 henry-laptop 實測：`tab-new` 兩次後列出三個分頁。
-- 收：agent `playwright-cli -s=<session> detach`；轉發是你開的 `-R` 就由你關；是 `forward` 開的，agent 結束那個背景工作，只關轉發。Chrome 和登入留著，下次照上面再開就沿用。
+- 收：agent `playwright-cli -s=<session> detach`；轉發是你開的 `-R` 就由你關；是 agent 的 `ssh -L` 開的，結束那個背景工作，只關轉發。Chrome 和登入留著，下次照上面再開就沿用。
 - 坑：
   - **這個 profile 的 Chrome 已經開著時，再帶 `--remote-debugging-port` 啟動會被轉給舊的那支、新參數全部被忽略、也不報錯**：
     9222 就是不通。先 `curl 127.0.0.1:9222/json/version`（Windows：`curl.exe`）看是不是已經在了；不是就把那個視窗關掉重開。
@@ -387,10 +385,10 @@ henry-desktop 的獨立 profile）：
 | 9222 一直不通，Chrome 卻開著 | 同 profile 的 Chrome 早就開著、沒帶 debug port，新參數被吞掉 | 關掉那個 Chrome 視窗，重開 |
 | `remote port forwarding failed`（9222 或 1080） | 已配置主機的 port 被佔 | `ss -ltnp \| grep <port>` 看是誰；另一台的 ssh 或 headless 先收掉 |
 | chrome-devtools-mcp 接到的不是你要的那支 | 9222 同時只有一支 Chrome | `curl 127.0.0.1:9222/json/version` 看 `User-Agent` |
-| `forward` 印 `bind ... Address already in use` 或 `Could not request local forwarding` | 這台要聽的 port（`--local-port 9222` 時是 9222）有別的程式在聽，常是別台的 `-R` 或 headless；它不換 port | `ss -ltnp \| grep <port>` 看是誰，收掉再重跑，或換 `--local-port` |
-| `forward` 起來了，`curl` 接到的不是那台的 Chrome | 這台的 port 是別的轉發或 headless 留下來的 | 看 `curl` 印的 User-Agent 是哪支，收掉那支再重跑 `forward` |
-| `forward` 起來了，`curl` 不通 | 那台 9222 沒有 Chrome（task 沒叫起、沒人登入桌面），或 chrome-agent profile 的 Chrome 開著、沒帶 debug port | 先 `schtasks /run /tn chrome-agent`；Chrome 開著沒帶 debug port 就請使用者關掉那個視窗再叫 |
-| 好幾台同時接時，某台的 `playwright-cli -s=<host>` 指令卡住、不報錯 | 那台斷線（2026-11-29 實測 `tab-list` 卡到 60 秒的外部逾時） | `ssh <host> true` 看那台還在不在；不在就 `timeout 30 playwright-cli -s=<host> detach`、結束那台的 `forward` 背景工作，別重試同一個指令 |
+| `ssh -L` 印 `bind ... Address already in use` 或 `Could not request local forwarding` | 這台要聽的 port（-L 左邊那個）有別的程式在聽，常是別台的 `-R` 或 headless；ssh 不換 port | `ss -ltnp \| grep <port>` 看是誰，收掉再重跑，或換一個本機 port |
+| `ssh -L` 起來了，`curl` 接到的不是那台的 Chrome | 這台的 port 是別的轉發或 headless 留下來的 | 看 `curl` 印的 User-Agent 是哪支，收掉那支再重跑 ssh |
+| `ssh -L` 起來了，`curl` 不通 | 那台 9222 沒有 Chrome（task 沒叫起、沒人登入桌面），或 chrome-agent profile 的 Chrome 開著、沒帶 debug port | 先 `schtasks /run /tn chrome-agent`；Chrome 開著沒帶 debug port 就請使用者關掉那個視窗再叫 |
+| 好幾台同時接時，某台的 `playwright-cli -s=<host>` 指令卡住、不報錯 | 那台斷線（2026-11-29 實測 `tab-list` 卡到 60 秒的外部逾時） | `ssh <host> true` 看那台還在不在；不在就 `timeout 30 playwright-cli -s=<host> detach`、結束那台的 `ssh -L` 背景工作，別重試同一個指令 |
 | `playwright-extension-attach` 說「等了 N 秒沒人連進來」 | `--timeout` 秒內（預設 300，`--tunnel` 600）沒人連進來 | 重跑，用新的網址 |
 | `找不到 cloudflared:--tunnel 要它` | agent 那台沒有 cloudflared | 照它印的官方下載頁裝 |
 | `cloudflared 沒開出 trycloudflare.com 網址` | quick tunnel 沒開成，常見是被限流回 `429`；它會印 cloudflared 最後幾行 | 看那幾行，過一陣子重跑 |
