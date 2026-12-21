@@ -48,6 +48,8 @@ class TasksFileTest(unittest.TestCase):
         run = load_tasks()["share"]["run_windows"]
         self.assertIn("'--logfile', $l", run)
         self.assertNotIn("-RedirectStandard", run)
+        # --logfile 接著寫:沒先刪舊 log 會抓到上一次的網址(desktop 實測)
+        self.assertLess(run.index("Remove-Item $l"), run.index("Start-Process cloudflared"))
 
 
 @unittest.skipUnless(MISE, "這台沒有 mise")
