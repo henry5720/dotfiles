@@ -53,9 +53,12 @@ internal static class DeviceEntry
             string uv = Absolute((string)data["uv"]);
             string source = Absolute((string)data["source"]);
             string name = (string)data["entry"];
-            if (name != "remote-access" && name != "device-access") throw new ArgumentException("entry");
-            string entry = Path.Combine(source, "skills", name, "scripts", name);
-            string requirements = Path.Combine(source, "skills", "remote-access", "scripts", "requirements-mcp.txt");
+            // windows-mcp-hosts 在 windows-sop skill，requirements 也用它同目錄那份。
+            bool hosts = name == "windows-mcp-hosts";
+            if (name != "remote-access" && name != "device-access" && !hosts) throw new ArgumentException("entry");
+            string skill = hosts ? "windows-sop" : name;
+            string entry = Path.Combine(source, "skills", skill, "scripts", name);
+            string requirements = Path.Combine(source, "skills", hosts ? "windows-sop" : "remote-access", "scripts", "requirements-mcp.txt");
             if (!uv.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(uv) ||
                 !Directory.Exists(source) || !File.Exists(entry) || !File.Exists(requirements))
                 throw new FileNotFoundException("native source or runtime missing");
