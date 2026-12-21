@@ -6,6 +6,7 @@
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -466,7 +467,7 @@ class ShareTest(MiseHome):
         self.env["PATH"] = str(self.bin)
         self.log = self.dir / "calls.log"
         self.state = self.home / ".local/state/share/state"
-        self.fake("curl", f'c=$(cat {self.dir}/curl_code); printf "%s" "$c"; [ "$c" != 000 ] || exit 7')
+        self.fake("curl", f'c=$(cat {self.dir}/curl_code); printf "%s" "$c"; [ "$c" != unsupported ] || exit 2; [ "$c" != 000 ] || exit 7')
         (self.dir / "curl_code").write_text("000")
 
     def fake(self, name, body):
@@ -495,10 +496,10 @@ esac""")
         return self.mise("-C", str(self.home), "run", "unshare")
 
     def state_pid(self):
-        return int(self.state.read_text().split("pid=")[1].split()[0])
+        return int(re.search(r"^pid=(\d+)", self.state.read_text(), re.M).group(1))
 
     def tearDown(self):
-        if self.state.exists() and self.state.read_text().split("pid=")[1].strip():
+        if self.state.exists() and re.search(r"^pid=\d+", self.state.read_text(), re.M):
             subprocess.run(["kill", str(self.state_pid())], capture_output=True)
         super().tearDown()
 
@@ -584,7 +585,7 @@ esac""")
         r = self.unshare()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("tailscale funnel --https=8443 off", self.calls())
-        self.assertIn(f"curl -s -o /dev/null --noproxy * --max-time 10 -w %{{http_code}} {self.URL_FUNNEL}", self.calls())
+        self.assertIn(f"curl -s -o /dev/null --noproxy * --max-time 10 --doh-url https://1.1.1.1/dns-query -w %{{http_code}} {self.URL_FUNNEL}", self.calls())
         self.assertIn("確認已關", r.stdout)
         self.assertFalse(self.state.exists())
 
@@ -606,6 +607,28 @@ esac""")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("HTTP 200", r.stderr)
         self.assertIn("tailscale funnel --https=8443 off", self.calls())
+
+    def test_unshare_keeps_state_when_confirmation_fails_and_rerun_only_confirms_again(self):
+        self.fake_tailscale()
+        self.share("8080")
+        (self.dir / "curl_code").write_text("200")
+        self.assertNotEqual(self.unshare().returncode, 0)
+        self.assertTrue(self.state.exists())
+        (self.dir / "curl_code").write_text("000")
+        r = self.unshare()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("確認已關", r.stdout)
+        self.assertEqual(self.calls().count("tailscale funnel --https=8443 off"), 1)
+        self.assertFalse(self.state.exists())
+
+    def test_unshare_with_curl_that_lacks_doh_cannot_confirm_and_keeps_state(self):
+        self.fake_tailscale()
+        self.share("8080")
+        (self.dir / "curl_code").write_text("unsupported")
+        r = self.unshare()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--doh-url", r.stderr)
+        self.assertTrue(self.state.exists())
 
     def test_unshare_does_not_kill_a_pid_that_is_not_cloudflared(self):
         other = subprocess.Popen(["sleep", "30"])

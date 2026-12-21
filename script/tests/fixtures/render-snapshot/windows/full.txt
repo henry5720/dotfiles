@@ -415,7 +415,6 @@ function Install-DeviceEntry {
     $hostsScript = Join-Path $sourcePath 'skills\windows-sop\scripts\windows-mcp-hosts'
     if (-not $Entries) {
         $Entries = @('remote-access','device-access')
-        # agent-config without windows-sop keeps the two old entries; add windows-mcp-hosts only when present
         if (Test-Path -LiteralPath $hostsScript -PathType Leaf) { $Entries += 'windows-mcp-hosts' }
     }
     $Entries = @($Entries | Sort-Object -Unique)
