@@ -12,7 +12,7 @@ $tree = Read-GitValue @('rev-parse','HEAD^{tree}')
 $remote = Read-GitValue @('remote','get-url','origin')
 if ($sha -cnotmatch '^[0-9a-f]{40}$' -or $tree -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid installed source identity' }
 if ($remote -cne 'https://github.com/henry5720/agent-config.git') { throw 'Source remote is not the expected public repository' }
-$files = @('skills/remote-access/scripts/remote-access','skills/device-access/scripts/device-access','skills/remote-access/scripts/requirements-mcp.txt')
+$files = @('skills/remote-access/scripts/remote-access','skills/device-access/scripts/device-access','skills/remote-access/scripts/requirements-mcp.txt','skills/windows-sop/scripts/windows-mcp-hosts','skills/windows-sop/scripts/requirements-mcp.txt')
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) { throw ('Missing public source prerequisite: '+$file) }
 }

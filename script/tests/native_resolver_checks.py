@@ -46,7 +46,7 @@ def check_resolver(run, mise, uv, powershell, script, dotfiles, env, root, cwd, 
     owner = json.loads((bin_dir / 'device-entry-owned.json').read_text(encoding='utf-8'))
     assert Path(owner['source']).resolve() == source.resolve(), owner
     assert Path(owner['uv']).resolve() == Path(resolved).resolve(), owner
-    assert set(owner['entries']) == {'remote-access','device-access'}, owner
+    assert set(owner['entries']) == {'remote-access','device-access','windows-mcp-hosts'}, owner
     before = snapshot()
     print('GREEN=RENDERED_HOOK_REAL_MISE_RESOLVER; fixture read-only PATH reader; NOT desktop registry', flush=True)
     metadata.write_text(str(mise.parent), encoding='utf-8')

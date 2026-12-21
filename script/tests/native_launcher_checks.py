@@ -10,8 +10,10 @@ from pathlib import Path
 
 def check_launcher(job, run, exe, source, env, cwd):
     manifest = json.loads(exe.with_suffix('.json').read_text(encoding='utf-8'))
-    entry = source / 'skills' / manifest['entry'] / 'scripts' / manifest['entry']
-    requirements = source / 'skills/remote-access/scripts/requirements-mcp.txt'
+    hosts = manifest['entry'] == 'windows-mcp-hosts'  # 這支在 windows-sop，requirements 也用它那份
+    skill = 'windows-sop' if hosts else manifest['entry']
+    entry = source / 'skills' / skill / 'scripts' / manifest['entry']
+    requirements = source / 'skills' / ('windows-sop' if hosts else 'remote-access') / 'scripts/requirements-mcp.txt'
     pins = dict(line.split('==', 1) for line in requirements.read_text(encoding='utf-8').splitlines() if line)
     original = entry.read_bytes()
     fake = '''import importlib.metadata, json, os, subprocess, sys, time
@@ -79,15 +81,11 @@ def check_real_cli(run, exe, services, env, cwd):
     for args in (['--help'], ['config', 'check', '--file', str(services)]):
         result = run([str(exe), *args], legacy, cwd, creationflags=0x08000000)
         assert result['stdout'] or result['stderr'], 'CLI unexpectedly empty'
-    if exe.stem == 'device-access':
-        log = Path(env['NATIVE_MCP_LOG'])
-        before = log.read_bytes() if log.exists() else None
-        result = run([str(exe), 'devices'], legacy, cwd, creationflags=0x08000000)
-        devices = json.loads(result['stdout'])
-        assert devices['mapping'].startswith('未建立'), devices
-        assert devices['local']['windows_session'] == 'not-probed', devices
-        assert (log.read_bytes() if log.exists() else None) == before, 'devices started backend'
-        print('GREEN=DEVICES_UTF8_JSON_NO_BACKEND', flush=True)
+    if exe.stem in ('remote-access', 'device-access'):
+        # 舊入口 Deprecated：子指令仍跑，但 stderr 要印 Deprecated。
+        result = run([str(exe), 'config', 'check', '--file', str(services)], legacy, cwd, creationflags=0x08000000)
+        assert 'Deprecated' in result['stderr'], result
+        print('GREEN=DEPRECATED_ENTRY_STILL_RUNS_AND_WARNS', flush=True)
     print('GREEN=REAL_SOURCE_CLI_WITH_LEGACY_PARENT_CODEC', flush=True)
 
 
