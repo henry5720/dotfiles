@@ -12,9 +12,13 @@ import tomllib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from model_expectations import model_head
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_TEMPLATE = ROOT / "home/.chezmoi.toml.tmpl"
@@ -207,14 +211,9 @@ class WindowsDeployTest(unittest.TestCase):
         self.assertEqual(fresh["providers"]["codex-lb-gcp"]["settings"]["apiKey"], "fixture")
         company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
 
-        def head(model):  # model 可以是有序候補鏈,OpenCode 的 model 只收鏈頭
-            while not isinstance(model, str):
-                model = model[0]
-            return model
-
         preset = company["presets"][company["preset"]]
-        self.assertEqual(fresh["model"], head(preset["orchestrator"]["model"]))
-        self.assertEqual(fresh["agents"]["title"]["model"], head(preset["explorer"]["model"]))
+        self.assertEqual(fresh["model"], model_head(preset["orchestrator"]["model"]))
+        self.assertEqual(fresh["agents"]["title"]["model"], model_head(preset["explorer"]["model"]))
         existing = json.dumps({"mcp": {"gh_grep": {"type": "remote", "url": "https://mcp.grep.app"}},
                                "model": "someone/else", "theme": "x"})
         kept = self.render_opencode_json(existing)

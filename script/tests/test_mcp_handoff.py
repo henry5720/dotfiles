@@ -4,10 +4,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from model_expectations import model_head
 
 ROOT = Path(__file__).resolve().parents[2]
 CODEX = ROOT / "home/dot_codex/modify_private_config.toml.tmpl"
@@ -131,9 +135,7 @@ class McpHandoffTest(unittest.TestCase):
         self.assertEqual(output["mcp"], existing["mcp"])
         company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
         main = company["presets"][company["preset"]]["orchestrator"]["model"]
-        while not isinstance(main, str):  # model 可以是有序候補鏈,root model 取鏈頭
-            main = main[0]
-        self.assertEqual(output["model"], main)
+        self.assertEqual(output["model"], model_head(main))
 
     def test_opencode_models_follow_active_omo_preset(self):
         with tempfile.TemporaryDirectory() as d:
