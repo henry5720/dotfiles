@@ -45,7 +45,7 @@ if sys.argv[1]=='helper':
 def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     fixed=(dotfiles/'home/.chezmoitemplates/windows-device-launcher.cs').read_text(encoding='utf-8')
     import hashlib
-    assert hashlib.sha256(fixed.encode()).hexdigest()=='1441d53183ecbc0964eb1e2cb310b2d32bd833b5d5922cc8eb33af7e7e6d68f4'
+    assert hashlib.sha256(fixed.encode()).hexdigest()=='972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d'
     (root/'lifecycle-branch-instrumented.cs').write_text(branch_copy(fixed),encoding='utf-8')
     run([powershell,'-NoProfile','-NonInteractive','-File',str(dotfiles/'script/tests/compile-lifecycle-regression.ps1'),
          '-Dotfiles',str(dotfiles),'-Root',str(root),'-Git',str(git)],env,cwd)

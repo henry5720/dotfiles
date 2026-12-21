@@ -34,7 +34,7 @@ class WindowsCiRuntimeTest(unittest.TestCase):
             git('init','-q')
             git('config','user.name','fixture'); git('config','user.email','fixture@example.invalid')
             git('remote','add','origin','https://github.com/henry5720/agent-config.git')
-            for name in ('skills/remote-access/scripts/remote-access','skills/device-access/scripts/device-access','skills/remote-access/scripts/requirements-mcp.txt'):
+            for name in ('skills/remote-access/scripts/remote-access','skills/device-access/scripts/device-access','skills/remote-access/scripts/requirements-mcp.txt','skills/windows-sop/scripts/windows-mcp-hosts','skills/windows-sop/scripts/requirements-mcp.txt'):
                 path=source/name; path.parent.mkdir(parents=True,exist_ok=True); path.write_text('fixture')
             git('add','.'); git('commit','-qm','fixture')
             sha=git('rev-parse','HEAD'); tree=git('rev-parse','HEAD^{tree}')

@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 $fixed=Join-Path $Dotfiles 'home\.chezmoitemplates\windows-device-launcher.cs'
 $script:DeviceEntryCode=Get-Content -LiteralPath $fixed -Raw -Encoding UTF8
 $hash=Get-DeviceEntryHash $fixed
-if($hash -cne '1441d53183ecbc0964eb1e2cb310b2d32bd833b5d5922cc8eb33af7e7e6d68f4'){throw 'Fixed CSharp source changed'}
+if($hash -cne '972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d'){throw 'Fixed CSharp source changed'}
 $runtime=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 $script:compiler=Join-Path $runtime 'csc.exe'
 $root=$env:TEMP
