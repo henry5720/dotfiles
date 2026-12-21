@@ -462,7 +462,7 @@ class ShareTest(MiseHome):
     def setUp(self):
         super().setUp()
         for tool in ("sh", "sed", "grep", "head", "tail", "cat", "seq", "sleep", "nohup", "kill", "ps", "rm",
-                     "mkdir"):
+                     "mkdir", "tr"):
             os.symlink(shutil.which(tool), self.bin / tool)
         self.env["PATH"] = str(self.bin)
         self.log = self.dir / "calls.log"
@@ -475,11 +475,11 @@ class ShareTest(MiseHome):
         tool.write_text(f"#!/bin/sh\nprintf '{name} %s\\n' \"$*\" >> {self.log}\n{body}\n")
         tool.chmod(0o755)
 
-    def fake_tailscale(self, logged_in=True, funnel_status=""):
+    def fake_tailscale(self, logged_in=True, funnel_status="", funnel_ok=True):
         self.fake("tailscale", f"""case "$*" in
   "status") exit {0 if logged_in else 1} ;;
   "funnel status") printf '%s' '{funnel_status}' ;;
-  funnel*--bg*) printf 'Available on the internet:\\n\\n{self.URL_FUNNEL}\\n|-- proxy http://127.0.0.1:8080\\n' ;;
+  funnel*--bg*) {"printf 'Available on the internet:\\n\\n" + self.URL_FUNNEL + "\\n|-- proxy http://127.0.0.1:8080\\n'" if funnel_ok else "echo 'Funnel not enabled by ACL' >&2; exit 1"} ;;
 esac""")
 
     def fake_cloudflared(self):
@@ -504,15 +504,14 @@ esac""")
         super().tearDown()
 
     # ===============================================================
-    # 選路:看這台的 tailscale status
+    # 選路:依序試 tailscale、cloudflared,失敗換下一條
     # ===============================================================
-    def test_logged_in_to_a_tailnet_uses_funnel_and_says_why(self):
+    def test_logged_in_tries_funnel_first_and_says_which_it_used(self):
         self.fake_tailscale(logged_in=True)
         self.fake_cloudflared()
         r = self.share("8080")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("選了 funnel", r.stdout)
-        self.assertIn("tailscale status 成功", r.stdout)
+        self.assertIn("用了 funnel", r.stdout)
         self.assertIn(self.URL_FUNNEL, r.stdout)
         self.assertIn("tailscale funnel --bg --https=8443 8080", self.calls())
         self.assertFalse(any(c.startswith("cloudflared") for c in self.calls()))
@@ -523,28 +522,70 @@ esac""")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("tailscale funnel --bg --https=10000 8080", self.calls())
 
-    def test_not_logged_in_to_a_tailnet_uses_quick_tunnel(self):
+    def test_funnel_failure_falls_back_to_cloudflared(self):
+        self.fake_tailscale(funnel_ok=False)
+        self.fake_cloudflared()
+        r = self.share("8080")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("tailscale 不行", r.stdout)
+        self.assertIn("用了 quick", r.stdout)
+        self.assertIn(self.URL_QUICK, r.stdout)
+        self.assertIn("mode=quick", self.state.read_text())
+
+    def test_not_logged_in_falls_back_to_cloudflared(self):
         self.fake_tailscale(logged_in=False)
         self.fake_cloudflared()
         r = self.share("8080")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("選了 quick", r.stdout)
+        self.assertIn("用了 quick", r.stdout)
         self.assertIn(self.URL_QUICK, r.stdout)
-        self.assertIn("cloudflared tunnel --url http://localhost:8080", self.calls())
         self.assertFalse(any("funnel" in c for c in self.calls()))
 
     def test_no_tailscale_at_all_uses_quick_tunnel(self):
         self.fake_cloudflared()
         r = self.share("8080")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("選了 quick", r.stdout)
+        self.assertIn("用了 quick", r.stdout)
+
+    def test_via_cloudflared_skips_tailscale_even_when_logged_in(self):
+        self.fake_tailscale()
+        self.fake_cloudflared()
+        r = self.share("8080", "--via", "cloudflared")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("用了 quick", r.stdout)
+        self.assertFalse(any(c.startswith("tailscale") for c in self.calls()))
+
+    def test_via_tailscale_does_not_fall_back(self):
+        self.fake_tailscale(funnel_ok=False)
+        self.fake_cloudflared()
+        r = self.share("8080", "--via", "tailscale")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("tailscale", r.stderr)
+        self.assertNotIn("cloudflared", r.stderr)
+        self.assertFalse(any(c.startswith("cloudflared") for c in self.calls()))
+        self.assertFalse(self.state.exists())
+
+    def test_unknown_via_is_refused(self):
+        r = self.share("8080", "--via", "ngrok")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_all_failed_lists_each_reason_and_exits_nonzero(self):
+        self.fake_tailscale(funnel_ok=False)
+        r = self.share("8080")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("tailscale", r.stderr)
+        self.assertIn("Funnel not enabled by ACL", r.stderr)
+        self.assertIn("缺 cloudflared", r.stderr)
+        self.assertFalse(self.state.exists())
 
     # ===============================================================
     # 缺工具:報工具名,不安裝
     # ===============================================================
-    def test_missing_cloudflared_is_named_and_nothing_is_installed(self):
+    def test_missing_tools_are_named_and_nothing_is_installed(self):
         r = self.share("8080")
-        self.assertEqual(r.returncode, 127)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("缺 tailscale", r.stderr)
         self.assertIn("缺 cloudflared", r.stderr)
         self.assertFalse((self.home / ".local/share/mise/installs").exists())
         self.assertFalse(self.state.exists())

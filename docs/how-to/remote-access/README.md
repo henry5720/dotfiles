@@ -35,24 +35,25 @@ agent 跑在另一台時，它的 `localhost` 不是你的；用哪一條只看�
 
 ## 判準
 
-先問連的人在不在你的 tailnet，再問開出去的那台要不要加進你的 tailnet：
+先問連的人在不在你的 tailnet；不在就用 `share`，它依序試 Funnel、quick tunnel：
 
 ```
 連的人在 tailnet 內？
 ├─ 是 → 直接連 tailnet IP：ssh -L／ssh -R／tailscale serve，不開公網   → tailnet 內
 └─ 否 → 要給他一個公開網址
-        開出去的那台要加進你的 tailnet？
-        ├─ 要（或已經在）→ Tailscale Funnel                          → tailnet 外
-        └─ 不要（別人的機器、臨時借用）→ Cloudflare quick tunnel     → tailnet 外
+        依序試（`share` 自己跑）
+        ├─ 1. tailscale 有登入 → Tailscale Funnel                    → tailnet 外
+        └─ 2. Funnel 不行（沒登入、沒開 Funnel、ACL 不允許）→ Cloudflare quick tunnel
 ```
 
 - **連的人在 tailnet 內就不開公網。** 公開網址誰拿到都能連，能不開就不開。
-- **tailnet 外只看「那台要不要加進你的 tailnet」**，網址固不固定、能開幾個 port 這些是次要差異，
-  見[比較表](#比較表)。那台已經在你的 tailnet 時預設用 Funnel：網址固定、沒有「只給測試」的限制。
-  不是你的機器、不想拿你的帳號把它加進來，就用 quick tunnel。
+- **tailnet 外不用判斷是誰的 tailnet。** 別人的機器登入他自己的 tailnet，只要那個 tailnet 允許 Funnel 也能用；不行就退到 quick tunnel。
+  網址固不固定、能開幾個 port 這些是次要差異，見[比較表](#比較表)。
 - **ssh 一律走 tailnet。** 不另外架 Cloudflare Access SSH，也不把 22 開到公網。
-- **tailnet 外用 `share`，它照上面的判準自己選。** 看被分享的那台、在那台跑 `tailscale status`：成功（有 tailscale 且登入中）用 Funnel，否則用 quick tunnel，輸出會說選了哪條、為什麼。
-  `mise -C $HOME run share <port>` 開，`mise -C $HOME run unshare` 收：收掉後它從公網打一次原網址，連得到就 exit 非 0。
+- **tailnet 外用 `share`，它依序試 tailscale、cloudflared，前一條失敗就換下一條。** 順序寫死在任務裡，不讀設定檔。
+  tailscale 那條：有登入就開 Funnel；沒登入、沒開 Funnel、ACL 不允許都算失敗。cloudflared 那條：有裝就開 quick tunnel。
+  輸出用了哪條和網址；兩條都不行時逐條列原因，exit 非 0。`--via tailscale` 或 `--via cloudflared` 只試那一條，不退下一條。
+  `mise -C $HOME run share <port> [--via <方式>]` 開，`mise -C $HOME run unshare` 收（它記得開的是哪條）：收掉後從公網打一次原網址，連得到就 exit 非 0。
   缺 tailscale 或 cloudflared 時只報缺什麼，不會幫你裝。Linux 和 Windows 同名；一次只開一個。
   只給自己 tailnet 裡的裝置看就別用 `share`，用 [`tailscale serve`](#tailscale-serve)（一行、不開公網）。
 - 不在這份範圍：有公開 IP 的 VPS 維持現狀（直接連它的公開 IP）；Cloudflare named tunnel、自己的網域不用。
@@ -291,7 +292,7 @@ code-server 本身就能開 terminal，給出去等於給整台機器；它的�
 
 ## 比較表
 
-tailnet 外的兩種做法：
+`share` 依序試的兩條（前一條失敗才換下一條）：
 
 | | Tailscale Funnel | Cloudflare quick tunnel |
 |---|---|---|
@@ -301,12 +302,12 @@ tailnet 外的兩種做法：
 | SSE | 支援（官方文件沒列限制） | 官方說不支援；實測單次請求的 SSE 回應收得到，長時間 stream 未測 |
 | 並行請求 | 官方文件沒寫上限 | 200，超過回 `429` |
 | 官方定位 | beta | 只給測試、開發 |
-| 開的那台要有 | 登入你 tailnet 的 tailscale | `cloudflared` |
+| 開的那台要有 | 登入 tailnet 的 tailscale，且該 tailnet 允許 Funnel | `cloudflared` |
 
 出處：[Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)、
 [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)。
 
-ngrok 這類工具也做得到同一件事，這裡只用 Funnel（那台在 tailnet 裡）和 quick tunnel（不在、免帳號）。
+ngrok 這類工具也做得到同一件事，這裡只用 Funnel（先試）和 quick tunnel（Funnel 不行時退到它，免帳號）。
 
 ## 共通規則
 
