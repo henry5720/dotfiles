@@ -18,7 +18,7 @@ AppData\Roaming)。Windows 不能部署 ~/.config/skillshare:有那個目錄時 
 {{- $owned := list "targets" "extras" -}}
 {{- $existing := regexReplaceAll "\n+$" .chezmoi.stdin "" -}}
 {{- if not $existing -}}
-{{-   $existing = "git_root: root\npreserve_tilde_on_save: true\nsources:\n  skills: ~\\AppData\\Roaming\\skillshare\\skills\n  mcp: ~\\AppData\\Roaming\\skillshare\\mcp.yaml" -}}
+{{-   $existing = "git_root: root\npreserve_tilde_on_save: true\nsources:\n  skills: ~/AppData/Roaming/skillshare/skills\n  mcp: ~/AppData/Roaming/skillshare/mcp.yaml" -}}
 {{- end -}}
 {{- $order := list -}}
 {{- $body := dict -}}

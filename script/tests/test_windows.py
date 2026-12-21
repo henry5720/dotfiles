@@ -89,7 +89,7 @@ CODEX_EXISTING = (
 # skillshare 在 Windows 讀 %AppData%\skillshare\config.yaml(#321),勾了 agent-config 才部署
 SKILLSHARE_CONFIG = "AppData/Roaming/skillshare/config.yaml"
 # henry-desktop 上 skillshare 自己存的 config.yaml(LF,勾 claude、codex、opencode、agent-config)。
-# opencode 的 target(skills 關掉)是照 Linux 上 skillshare 存的樣子補的:path 再 enabled,路徑用反斜線
+# opencode 的 target(skills 關掉)是照 Linux 上 skillshare 存的樣子補的:path 再 enabled,路徑用斜線(v0.38.8 起,#520)
 SKILLSHARE_FIXTURE = ROOT / "script/tests/fixtures/windows-skillshare-config.yaml"
 # WakaTime 的 API key(#324),兩個 plugin 都讀 %USERPROFILE%\.wakatime.cfg,勾了 wakatime 才部署
 WAKATIME_CFG = ".wakatime.cfg"

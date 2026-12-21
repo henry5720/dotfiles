@@ -17,10 +17,11 @@
        AGENTS.md 與 opencode.json 引用的位置;pstack-models 只給 claude(官方 pstack 只支援 Cursor 與
        Claude Code),連到 Claude Code 每個 session 都會載入的 ~/.claude/rules。
 
-       路徑照 OS 產生(#321),段落內只用下面 $p 的名字:
-       - Windows 整串換成反斜線:skillshare 的 preserve_tilde_on_save 存檔時用 OS 的分隔符折回 ~,
-         存成 ~\.claude\skills;釘成斜線的話它存一次就出 diff。~ 開頭的路徑兩種寫法它都展開得了
-       - 目標(各 client 讀的位置)在 Windows 也是家目錄底下同樣的相對路徑 */ -}}
+       路徑兩個 OS 都用斜線(#321、#520):skillshare v0.38.8 起 Windows 存檔也寫 ~/.claude/skills(之前的 preserve_tilde_on_save
+       存成 ~\.claude\skills,那時釘斜線存一次就出 diff)。~ 開頭的路徑兩種寫法它都展開得了。
+       < v0.38.8 在 Windows 讀到斜線,存檔會改回反斜線(讀進來 filepath.Join 變反斜線,存檔時 FoldHomePathWith 照那串折回 ~),
+       所以舊版的機器要先 skillshare upgrade。installer 抓 main 的 install.ps1,新裝一律是最新版,不釘版本
+       目標(各 client 讀的位置)在 Windows 也是家目錄底下同樣的相對路徑 */ -}}
 {{- $p := dict
       "claudeSkills"   "~/.claude/skills"
       "claudeAgents"   "~/.claude/agents"
@@ -33,9 +34,6 @@
       "pi"             "~/.pi/agent"
       "piSkills"       "~/.pi/agent/skills"
       "agentCommit"    "~/.config/agent-commit" -}}
-{{- if eq .chezmoi.os "windows" -}}
-{{-   range $k, $v := $p }}{{ $_ := set $p $k (replace "/" "\\" $v) }}{{ end -}}
-{{- end -}}
 {{- $tools := index . "tools" -}}
 {{- $claude := has "claude" $tools -}}
 {{- $codex := has "codex" $tools -}}
