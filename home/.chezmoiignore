@@ -170,7 +170,7 @@ AppData
 {{ if not (has "opencode" $tools) }}.config/opencode{{ end }}
 {{ if not (has "pi" $tools) }}.pi{{ end }}
 {{ if not (has "agent-config" $tools) }}.config/skillshare{{ end }}
-# playwright-extension-attach 指向 agent-config 的 browser-access skill,跑起來要 playwright-cli:
+# playwright-extension-attach 指向 agent-config 的 browser-sop skill,跑起來要 playwright-cli:
 # 兩個都勾才部署,不然是斷掉的連結(例如 Termux)。
 {{ if not (and (has "playwright-cli" $tools) (has "agent-config" $tools)) }}.local/bin/playwright-extension-attach{{ end }}
 # remote-access 保留舊入口；device-access 是新名稱；windows-mcp-hosts 是 #514 的新入口，都指向 agent-config，沒勾就排除。

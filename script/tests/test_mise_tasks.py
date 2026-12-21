@@ -452,6 +452,179 @@ cp {self.dir}/remote_shot.png "$3"
         self.assertIn("cua-driver serve", load_tasks()["cua:remote"]["run_windows"])
 
 
+class ShareTest(MiseHome):
+    """share / unshare(#515):tailscale、cloudflared、curl 都是假的,只記錄被叫了什麼;絕不開真的公網網址。"""
+
+    URL_QUICK = "https://abc-def-ghi.trycloudflare.com"
+    URL_FUNNEL = "https://box.tail1234.ts.net:8443/"
+
+    def setUp(self):
+        super().setUp()
+        for tool in ("sh", "sed", "grep", "head", "tail", "cat", "seq", "sleep", "nohup", "kill", "ps", "rm",
+                     "mkdir"):
+            os.symlink(shutil.which(tool), self.bin / tool)
+        self.env["PATH"] = str(self.bin)
+        self.log = self.dir / "calls.log"
+        self.state = self.home / ".local/state/share/state"
+        self.fake("curl", f'c=$(cat {self.dir}/curl_code); printf "%s" "$c"; [ "$c" != 000 ] || exit 7')
+        (self.dir / "curl_code").write_text("000")
+
+    def fake(self, name, body):
+        tool = self.bin / name
+        tool.write_text(f"#!/bin/sh\nprintf '{name} %s\\n' \"$*\" >> {self.log}\n{body}\n")
+        tool.chmod(0o755)
+
+    def fake_tailscale(self, logged_in=True, funnel_status=""):
+        self.fake("tailscale", f"""case "$*" in
+  "status") exit {0 if logged_in else 1} ;;
+  "funnel status") printf '%s' '{funnel_status}' ;;
+  funnel*--bg*) printf 'Available on the internet:\\n\\n{self.URL_FUNNEL}\\n|-- proxy http://127.0.0.1:8080\\n' ;;
+esac""")
+
+    def fake_cloudflared(self):
+        # 不 exec:行程的 args 要含 cloudflared,unshare 才認得這是它
+        self.fake("cloudflared", f"echo '2026 INF |  {self.URL_QUICK}  |' >&2; sleep 30")
+
+    def calls(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def share(self, *args):
+        return self.mise("-C", str(self.home), "run", "share", *args)
+
+    def unshare(self):
+        return self.mise("-C", str(self.home), "run", "unshare")
+
+    def state_pid(self):
+        return int(self.state.read_text().split("pid=")[1].split()[0])
+
+    def tearDown(self):
+        if self.state.exists() and self.state.read_text().split("pid=")[1].strip():
+            subprocess.run(["kill", str(self.state_pid())], capture_output=True)
+        super().tearDown()
+
+    # ===============================================================
+    # 選路:看這台的 tailscale status
+    # ===============================================================
+    def test_logged_in_to_a_tailnet_uses_funnel_and_says_why(self):
+        self.fake_tailscale(logged_in=True)
+        self.fake_cloudflared()
+        r = self.share("8080")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("選了 funnel", r.stdout)
+        self.assertIn("tailscale status 成功", r.stdout)
+        self.assertIn(self.URL_FUNNEL, r.stdout)
+        self.assertIn("tailscale funnel --bg --https=8443 8080", self.calls())
+        self.assertFalse(any(c.startswith("cloudflared") for c in self.calls()))
+
+    def test_funnel_skips_a_port_that_is_taken(self):
+        self.fake_tailscale(funnel_status="https://box.tail1234.ts.net:8443 (Funnel on)")
+        r = self.share("8080")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("tailscale funnel --bg --https=10000 8080", self.calls())
+
+    def test_not_logged_in_to_a_tailnet_uses_quick_tunnel(self):
+        self.fake_tailscale(logged_in=False)
+        self.fake_cloudflared()
+        r = self.share("8080")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("選了 quick", r.stdout)
+        self.assertIn(self.URL_QUICK, r.stdout)
+        self.assertIn("cloudflared tunnel --url http://localhost:8080", self.calls())
+        self.assertFalse(any("funnel" in c for c in self.calls()))
+
+    def test_no_tailscale_at_all_uses_quick_tunnel(self):
+        self.fake_cloudflared()
+        r = self.share("8080")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("選了 quick", r.stdout)
+
+    # ===============================================================
+    # 缺工具:報工具名,不安裝
+    # ===============================================================
+    def test_missing_cloudflared_is_named_and_nothing_is_installed(self):
+        r = self.share("8080")
+        self.assertEqual(r.returncode, 127)
+        self.assertIn("缺 cloudflared", r.stderr)
+        self.assertFalse((self.home / ".local/share/mise/installs").exists())
+        self.assertFalse(self.state.exists())
+
+    def test_unshare_without_curl_names_it_and_touches_nothing(self):
+        self.fake_tailscale()
+        self.share("8080")
+        (self.bin / "curl").unlink()
+        r = self.unshare()
+        self.assertEqual(r.returncode, 127)
+        self.assertIn("缺 curl", r.stderr)
+        self.assertNotIn("tailscale funnel --https=8443 off", self.calls())
+        self.assertTrue(self.state.exists())
+
+    # ===============================================================
+    # 參數與重複開
+    # ===============================================================
+    def test_port_must_be_digits_and_nothing_runs(self):
+        self.fake_tailscale()
+        for bad in ("80;ls", "abc"):
+            self.assertEqual(self.share(bad).returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_second_share_is_refused_while_one_is_open(self):
+        self.fake_tailscale()
+        self.share("8080")
+        r = self.share("9090")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unshare", r.stderr)
+        self.assertEqual(len([c for c in self.calls() if "--bg" in c]), 1)
+
+    # ===============================================================
+    # unshare:收掉自己開的,再從公網確認
+    # ===============================================================
+    def test_unshare_funnel_turns_off_its_port_and_confirms_from_the_public_internet(self):
+        self.fake_tailscale()
+        self.share("8080")
+        r = self.unshare()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("tailscale funnel --https=8443 off", self.calls())
+        self.assertIn(f"curl -s -o /dev/null --noproxy * --max-time 10 -w %{{http_code}} {self.URL_FUNNEL}", self.calls())
+        self.assertIn("確認已關", r.stdout)
+        self.assertFalse(self.state.exists())
+
+    def test_unshare_quick_stops_its_cloudflared_and_530_counts_as_closed(self):
+        self.fake_cloudflared()
+        self.share("8080")
+        pid = self.state_pid()
+        (self.dir / "curl_code").write_text("530")
+        r = self.unshare()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(Path(f"/proc/{pid}").exists() and "cloudflared" in Path(f"/proc/{pid}/cmdline").read_text())
+        self.assertIn("確認已關", r.stdout)
+
+    def test_unshare_fails_when_the_public_internet_can_still_reach_it(self):
+        self.fake_tailscale()
+        self.share("8080")
+        (self.dir / "curl_code").write_text("200")
+        r = self.unshare()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("HTTP 200", r.stderr)
+        self.assertIn("tailscale funnel --https=8443 off", self.calls())
+
+    def test_unshare_does_not_kill_a_pid_that_is_not_cloudflared(self):
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.kill)
+        self.state.parent.mkdir(parents=True)
+        self.state.write_text(f"mode=quick\nurl={self.URL_QUICK}\nport=8080\nfport=\npid={other.pid}\n")
+        r = self.unshare()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("不是 cloudflared", r.stderr)
+        self.assertIsNone(other.poll())
+        self.assertTrue(self.state.exists())
+
+    def test_unshare_with_nothing_open_does_nothing(self):
+        r = self.unshare()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("沒有 share 開著", r.stdout)
+        self.assertEqual(self.calls(), [])
+
+
 @unittest.skipUnless(PWSH, "這台沒有 pwsh(可設 POWERSHELL_TEST_EXE);找 cua-driver 那段 PowerShell 只在 Windows 實機驗完整路徑")
 class FindCuaPowerShellTest(unittest.TestCase):
     """送到 Windows 的「找 cua-driver」那段用真 pwsh 跑,找不到的路徑不需要 Windows。"""

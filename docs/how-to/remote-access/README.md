@@ -51,6 +51,10 @@ agent 跑在另一台時，它的 `localhost` 不是你的；用哪一條只看�
   見[比較表](#比較表)。那台已經在你的 tailnet 時預設用 Funnel：網址固定、沒有「只給測試」的限制。
   不是你的機器、不想拿你的帳號把它加進來，就用 quick tunnel。
 - **ssh 一律走 tailnet。** 不另外架 Cloudflare Access SSH，也不把 22 開到公網。
+- **tailnet 外用 `share`，它照上面的判準自己選。** 看被分享的那台、在那台跑 `tailscale status`：成功（有 tailscale 且登入中）用 Funnel，否則用 quick tunnel，輸出會說選了哪條、為什麼。
+  `mise -C $HOME run share <port>` 開，`mise -C $HOME run unshare` 收：收掉後它從公網打一次原網址，連得到就 exit 非 0。
+  缺 tailscale 或 cloudflared 時只報缺什麼，不會幫你裝。Linux 和 Windows 同名；一次只開一個。
+  只給自己 tailnet 裡的裝置看就別用 `share`，用 [`tailscale serve`](#tailscale-serve)（一行、不開公網）。
 - 不在這份範圍：有公開 IP 的 VPS 維持現狀（直接連它的公開 IP）；Cloudflare named tunnel、自己的網域不用。
 
 ## tailnet 內
