@@ -178,3 +178,85 @@ fi
 exit "$code"
 '''
 run_windows = "echo cua:remote runs from Linux. On this Windows machine run the official cua-driver serve in the foreground (Ctrl+C stops it), then cua-driver status, or cua-driver stop --expected-pid with the PID status printed 1>&2 & exit 2"
+
+# ===============================================================
+# 3. share / unshare(#515,用法見 docs/how-to/remote-access/README.md)
+# ===============================================================
+# 把這台的 port 開給 tailnet 外的人看。不用給參數選路,看被分享的這台:
+# tailscale status 成功(有 tailscale、登入中)= 在自己的 tailnet -> Funnel;否則 -> quick tunnel(cloudflared)。
+# 只給 tailnet 內看用 tailscale serve,不放進這裡。
+# 狀態記在 ${XDG_STATE_HOME:-~/.local/state}/share(Windows 是 %LOCALAPPDATA%\share),一次只開一個。
+# 收掉只停這次起的:Funnel 撤自己的 port,quick tunnel 先確認 pid 是 cloudflared 才停。收完從公網打一次網址,連得到就 exit 非 0。
+[tasks.share]
+description = "把這台的 port 開給 tailnet 外的人看:這台在自己的 tailnet(tailscale status 成功)用 Funnel,否則用 quick tunnel(cloudflared);輸出說明選了哪條。用完 unshare"
+usage = '''
+arg "<port>" help="這台要開出去的 port(只收數字)"
+'''
+run = '''
+set -eu
+case $usage_port in ''|*[!0-9]*) echo 'port 只收數字' >&2; exit 2;; esac
+state=${XDG_STATE_HOME:-$HOME/.local/state}/share
+[ ! -f "$state/state" ] || { echo "已經有一個 share 開著(見 $state/state)。先跑 mise -C \$HOME run unshare" >&2; exit 1; }
+if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
+  mode=funnel; why='tailscale status 成功:這台已登入 tailnet'
+else
+  mode=quick; why='這台沒有 tailscale 或沒登入 tailnet,不借它的帳號開 Funnel'
+fi
+echo "選了 $mode:$why"
+mkdir -p "$state"
+fport=''; pid=''
+if [ "$mode" = funnel ]; then
+  # Funnel 只能聽 443、8443、10000;443 沒有 :port 字樣、常被 serve 佔,不用。前景以外的 Funnel 會寫進 funnel status,看得到
+  for p in 8443 10000; do tailscale funnel status 2>/dev/null | grep -q ":$p" || { fport=$p; break; }; done
+  [ -n "$fport" ] || { echo '8443、10000 都被佔了,先 tailscale funnel status 看是誰' >&2; exit 1; }
+  out=$(tailscale funnel --bg --https=$fport "$usage_port" 2>&1) || { printf '%s\n' "$out" >&2; echo 'tailscale funnel 失敗。常見原因:要 sudo、tailnet policy 沒有 funnel node attribute、沒開 HTTPS 憑證' >&2; exit 1; }
+  url=$(printf '%s\n' "$out" | grep -o 'https://[^ ]*' | head -1)
+  [ -n "$url" ] || { printf '%s\n' "$out" >&2; echo '看不到 Funnel 的網址,用 tailscale funnel status 查;這次沒記狀態,用 tailscale funnel --https='"$fport"' off 撤' >&2; exit 1; }
+else
+  command -v cloudflared >/dev/null || { echo '缺 cloudflared:PATH 上找不到(這台也沒登入 tailnet,所以要用它)。這個任務不會幫你裝' >&2; exit 127; }
+  nohup cloudflared tunnel --url "http://localhost:$usage_port" >"$state/cloudflared.log" 2>&1 &
+  pid=$!
+  url=''
+  for _ in $(seq 30); do
+    url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$state/cloudflared.log" | head -1 || true)
+    [ -z "$url" ] || break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  [ -n "$url" ] || { tail -20 "$state/cloudflared.log" >&2; kill "$pid" 2>/dev/null || true; echo 'cloudflared 30 秒內沒給網址,已停掉' >&2; exit 1; }
+fi
+printf 'mode=%s\nurl=%s\nport=%s\nfport=%s\npid=%s\n' "$mode" "$url" "$usage_port" "$fport" "$pid" >"$state/state"
+echo "網址:$url"
+echo '用完跑 mise -C $HOME run unshare;它會收掉再從公網確認打不開'
+'''
+run_windows = "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference = 'Stop'; $p = $env:usage_port; if ($p -notmatch '^[0-9]+$') { [Console]::Error.WriteLine('port must be digits'); exit 2 }; $d = Join-Path $env:LOCALAPPDATA 'share'; $s = Join-Path $d 'state.txt'; if (Test-Path $s) { [Console]::Error.WriteLine('a share is already open (' + $s + '). Run: mise -C $HOME run unshare'); exit 1 }; New-Item -ItemType Directory -Force $d | Out-Null; $ts = $false; if (Get-Command tailscale -ErrorAction SilentlyContinue) { & tailscale status *> $null; $ts = ($LASTEXITCODE -eq 0) }; $f = ''; $procid = ''; if ($ts) { $mode = 'funnel'; Write-Output 'chose funnel: tailscale status succeeded, this machine is logged in to a tailnet'; $st = (& tailscale funnel status 2>&1 | Out-String); foreach ($c in 8443, 10000) { if (-not $f -and $st -notmatch (':' + $c)) { $f = [string]$c } }; if (-not $f) { [Console]::Error.WriteLine('ports 8443 and 10000 are both in use; check tailscale funnel status'); exit 1 }; $o = (& tailscale funnel --bg ('--https=' + $f) $p 2>&1 | Out-String); if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine($o); [Console]::Error.WriteLine('tailscale funnel failed (tailnet policy needs the funnel node attribute, HTTPS certificates must be on)'); exit 1 }; if ($o -match 'https://[^ \\r\\n]+') { $url = $Matches[0] } else { [Console]::Error.WriteLine($o); [Console]::Error.WriteLine('no Funnel URL found; undo with: tailscale funnel --https=' + $f + ' off'); exit 1 } } else { $mode = 'quick'; Write-Output 'chose quick tunnel: no tailscale, or not logged in to a tailnet, so no Funnel on someone else account'; if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine('missing cloudflared: not found on PATH. This task does not install it'); exit 127 }; $l = Join-Path $d 'cloudflared.log'; $pr = Start-Process cloudflared -ArgumentList 'tunnel', '--url', ('http://localhost:' + $p) -RedirectStandardError $l -RedirectStandardOutput ($l + '.out') -WindowStyle Hidden -PassThru; $procid = $pr.Id; $url = ''; for ($i = 0; $i -lt 30 -and -not $url; $i++) { Start-Sleep 1; $t = Get-Content $l -Raw -ErrorAction SilentlyContinue; if ($t -match 'https://[a-z0-9-]+\\.trycloudflare\\.com') { $url = $Matches[0] } elseif ($pr.HasExited) { break } }; if (-not $url) { if (-not $pr.HasExited) { Stop-Process -Id $pr.Id -Force }; [Console]::Error.WriteLine('cloudflared gave no URL within 30 seconds; stopped it'); exit 1 } }; Set-Content -Encoding ASCII $s ('mode=' + $mode), ('url=' + $url), ('port=' + $p), ('fport=' + $f), ('pid=' + $procid); Write-Output ('URL: ' + $url); Write-Output 'When done run: mise -C $HOME run unshare (it closes the share, then checks from the public internet)'\""
+
+[tasks.unshare]
+description = "收掉 share 開的網址(Funnel 撤掉自己的 port,quick tunnel 停掉自己起的 cloudflared),再從公網打一次原網址;還連得到就 exit 非 0"
+run = '''
+set -eu
+state=${XDG_STATE_HOME:-$HOME/.local/state}/share
+[ -f "$state/state" ] || { echo '沒有 share 開著(找不到 '"$state/state"'),什麼都沒動'; exit 0; }
+command -v curl >/dev/null || { echo '缺 curl:公網確認要用它。這個任務不會幫你裝' >&2; exit 127; }
+get() { sed -n "s/^$1=//p" "$state/state"; }
+mode=$(get mode); url=$(get url); fport=$(get fport); pid=$(get pid)
+if [ "$mode" = funnel ]; then
+  command -v tailscale >/dev/null || { echo '缺 tailscale:PATH 上找不到,沒辦法撤 Funnel。這個任務不會幫你裝' >&2; exit 127; }
+  tailscale funnel --https="$fport" off || { echo "tailscale funnel --https=$fport off 失敗,Funnel 可能還開著;狀態檔留著" >&2; exit 1; }
+else
+  if kill -0 "$pid" 2>/dev/null; then
+    # 只停確認是這次起的 cloudflared;確認不了就停下回報
+    ps -p "$pid" -o args= | grep -q cloudflared || { echo "pid $pid 現在不是 cloudflared,不動它。狀態檔留著($state/state)" >&2; exit 1; }
+    kill "$pid"
+  fi
+fi
+rm -f "$state/state" "$state/cloudflared.log"
+echo "已收掉 $mode:$url"
+# 公網確認:連線失敗(000,含 DNS 查不到)或 530(quick tunnel 已收)才算關了
+code=$(curl -s -o /dev/null --noproxy '*' --max-time 10 -w '%{http_code}' "$url" 2>/dev/null) || true
+case ${code:-000} in
+  000|530) echo "從公網打 $url 連不上($code),確認已關" ;;
+  *) echo "收掉了,但從公網打 $url 還回 HTTP $code:連得到,不算成功。查那台還有沒有 tailscale funnel／cloudflared 行程" >&2; exit 1 ;;
+esac
+'''
+run_windows = "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference = 'Stop'; $s = Join-Path (Join-Path $env:LOCALAPPDATA 'share') 'state.txt'; if (-not (Test-Path $s)) { Write-Output 'no share is open, nothing done'; exit 0 }; $h = @{}; foreach ($line in Get-Content $s) { $k, $v = $line -split '=', 2; $h[$k] = $v }; if ($h.mode -eq 'funnel') { if (-not (Get-Command tailscale -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine('missing tailscale: not found on PATH, cannot undo Funnel. This task does not install it'); exit 127 }; & tailscale funnel ('--https=' + $h.fport) off; if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('tailscale funnel off failed, Funnel may still be open; state file kept'); exit 1 } } else { $pr = Get-Process -Id ([int]$h.pid) -ErrorAction SilentlyContinue; if ($pr) { if ($pr.ProcessName -ne 'cloudflared') { [Console]::Error.WriteLine('pid ' + $h.pid + ' is not cloudflared now, not touching it; state file kept'); exit 1 }; Stop-Process -Id $pr.Id -Force } }; Remove-Item $s -Force; Write-Output ('closed ' + $h.mode + ': ' + $h.url); $c = 0; try { $q = [Net.HttpWebRequest]::Create($h.url); $q.Proxy = $null; $q.Timeout = 10000; $r = $q.GetResponse(); $c = [int]$r.StatusCode; $r.Close() } catch [Net.WebException] { if ($_.Exception.Response) { $c = [int]$_.Exception.Response.StatusCode } }; if ($c -eq 0 -or $c -eq 530) { Write-Output ('public check: cannot reach ' + $h.url + ' (' + $c + '), confirmed closed') } else { [Console]::Error.WriteLine('closed it, but the public internet still gets HTTP ' + $c + ' from ' + $h.url + ': not a success. Check for leftover tailscale funnel / cloudflared processes'); exit 1 }\""
