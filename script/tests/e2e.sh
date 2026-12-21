@@ -135,9 +135,9 @@ check_authorized_keys() {  # check_authorized_keys <apply 指令,要帶 --force>
     "sed -i '/^\[age\]\$/,/age-test-key\.txt\"\$/d' ~/.config/chezmoi/chezmoi.toml && rm -f ~/.config/chezmoi/age-test-key.txt && ! grep -q age-test-key ~/.config/chezmoi/chezmoi.toml"
 }
 
-# 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-access skill,
+# 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-sop skill,
 # 勾了 playwright-cli 和 agent-config 才部署(.chezmoiignore);fixture 放的是 agent-config 的真腳本,見 container.sh。
-ATTACH_TARGET='$HOME/.config/skillshare/skills/browser-access/scripts/playwright-extension-attach'
+ATTACH_TARGET='$HOME/.config/skillshare/skills/browser-sop/scripts/playwright-extension-attach'
 check_playwright_extension_attach() {  # check_playwright_extension_attach <有沒有勾 playwright-cli 和 agent-config:yes|no>
   if [ "$1" = yes ]; then
     check "playwright-extension-attach 指向 agent-config 的腳本" \

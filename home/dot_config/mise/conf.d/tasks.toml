@@ -27,6 +27,36 @@ run_windows = [
 ]
 
 # ===============================================================
+# forward(#517,用法見 docs/how-to/remote-access/README.md〈ssh 轉發怎麼讀〉)
+# ===============================================================
+# 別台的 port 轉到這台,只綁 127.0.0.1(CDP 這類沒驗證的 port 不能露到網路上)。前景跑 ssh -N -L,Ctrl+C 或結束這個任務就收。
+# 本機 port 被佔就報錯、不換 port(ExitOnForwardFailure);要換自己給 --local-port。Chrome debug port 也走這個。
+[tasks.forward]
+description = "別台的 port 轉到這台 127.0.0.1(ssh -L,前景跑,Ctrl+C 收)。forward <host> <port> [--local-port <本機 port>],預設本機 port 同遠端"
+usage = '''
+arg "<host>" help="SSH alias(ssh config 的 Host);必填,不猜"
+arg "<port>" help="別台要轉過來的 port"
+flag "--local-port <port>" help="這台聽的 port,預設同 <port>;被佔就報錯、不換"
+'''
+run = '''
+set -eu
+command -v ssh >/dev/null || { echo '缺 ssh:PATH 上找不到。這個任務不會幫你裝' >&2; exit 127; }
+host=$usage_host; port=$usage_port; local_port=${usage_local_port:-$port}
+case $host in ''|-*|*[!A-Za-z0-9._@:-]*) echo "host 只收 ssh alias(英數字和 . _ @ : -,不能 - 開頭):$host" >&2; exit 2;; esac
+for p in "$port" "$local_port"; do
+  case $p in ''|*[!0-9]*) echo "port 要是 1-65535 的數字:$p" >&2; exit 2;; esac
+  [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || { echo "port 要是 1-65535 的數字:$p" >&2; exit 2; }
+done
+echo "forward: 127.0.0.1:$local_port -> $host:$port(只綁本機;Ctrl+C 收掉)" >&2
+exec ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L "127.0.0.1:$local_port:127.0.0.1:$port" -- "$host"
+'''
+run_windows = [
+  "where ssh >nul 2>nul || (echo missing ssh: not found on PATH. This task does not install it; enable the Windows OpenSSH client. 1>&2 & exit 127)",
+  "echo forward: local 127.0.0.1 only, from %usage_host% port %usage_port%. Ctrl+C stops it. 1>&2",
+  "if defined usage_local_port (ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:%usage_local_port%:127.0.0.1:%usage_port% -- \"%usage_host%\") else (ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:%usage_port%:127.0.0.1:%usage_port% -- \"%usage_host%\")",
+]
+
+# ===============================================================
 # 2. cua(#493,用法見 docs/how-to/cua-windows.md)
 # ===============================================================
 # 只包官方沒有的事:從 Linux 經那台的 herdr 管 Driver(cua:remote)。Driver 在 herdr 的 cua workspace 裡前景跑,關 workspace 就收乾淨。

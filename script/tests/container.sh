@@ -38,7 +38,7 @@ cleanup() {
 #                        origin 是 GitHub 的 HTTPS URL
 #   $FIX/key、key.pub     假 key(authorized_keys 測 authorized_keys.local 的 key 留著用)
 #   $FIX/agent-config.git agent-config 的假 remote(bare repo,內容是三個 skill(e2e-hello、
-#                        browser-access 的真 playwright-extension-attach、remote-access 的真腳本,從 $AGENT_CONFIG_DIR 複製)+ 一個 MCP server + extras/ 的 AGENTS.md 與 agent-commit)
+#                        browser-sop 的真 playwright-extension-attach、remote-access 的真腳本,從 $AGENT_CONFIG_DIR 複製)+ 一個 MCP server + extras/ 的 AGENTS.md 與 agent-commit)
 # CTR_USER／CTR_HOME 由 setup_<目標> 設定。
 make_fixtures() {
   FIX=$CTR_HOME/e2e-fixtures
@@ -59,15 +59,15 @@ make_fixtures() {
   # playwright-extension-attach 要真的跑 dry run(#264),放 agent-config 的真腳本:從 $AGENT_CONFIG_DIR 指定的
   # checkout 拿(預設主機的 ~/.config/skillshare;改 agent-config 那支時指到自己的 worktree)。
   # 找不到就停:少了它,後面的 dry run 和「指得到檔案」都沒有意義。
-  local attach_src=${AGENT_CONFIG_DIR:-$HOME/.config/skillshare}/skills/browser-access/scripts/playwright-extension-attach
+  local attach_src=${AGENT_CONFIG_DIR:-$HOME/.config/skillshare}/skills/browser-sop/scripts/playwright-extension-attach
   if [ ! -f "$attach_src" ]; then
     red "找不到 $attach_src:設 AGENT_CONFIG_DIR=<agent-config 的 checkout> 再跑"
     exit 1
   fi
-  mkdir -p "$tmp/ac/skills/browser-access/scripts"
-  printf -- '---\nname: browser-access\ndescription: e2e 測試用\n---\nhello\n' > "$tmp/ac/skills/browser-access/SKILL.md"
-  cp "$attach_src" "$tmp/ac/skills/browser-access/scripts/playwright-extension-attach"
-  chmod +x "$tmp/ac/skills/browser-access/scripts/playwright-extension-attach"
+  mkdir -p "$tmp/ac/skills/browser-sop/scripts"
+  printf -- '---\nname: browser-sop\ndescription: e2e 測試用\n---\nhello\n' > "$tmp/ac/skills/browser-sop/SKILL.md"
+  cp "$attach_src" "$tmp/ac/skills/browser-sop/scripts/playwright-extension-attach"
+  chmod +x "$tmp/ac/skills/browser-sop/scripts/playwright-extension-attach"
   # remote-access 的 symlink 要驗 --help(#380),同樣放真腳本(入口加同目錄的子命令模組)
   local ra_src=${AGENT_CONFIG_DIR:-$HOME/.config/skillshare}/skills/remote-access/scripts
   if [ ! -f "$ra_src/remote-access" ]; then
