@@ -137,8 +137,9 @@ _Avoid_: 語音參數、TTS 設定
 把一台機器上的某個 port 開給別人連時，先看連的人在不在你的 tailnet。做法見 `docs/how-to/remote-access/`。
 
 **服務**:
-跑在某一台、聽某個 port 的程式，例如瀏覽器的 debug port、網頁 shell、code-server、dev server。各自決定有沒有驗證。
-_Avoid_: server（指機器時）、app（指要開出去的那個 port 時）
+跑在某一台、讓別台透過 port 或 stdio 使用的程式，例如瀏覽器的 debug port、網頁 shell、code-server、dev server、Windows-MCP。各自決定有沒有驗證，也各自保留自己的呼叫介面。
+agent-config 的 GLOSSARY 指向這個定義，兩邊只有這一份。
+_Avoid_: server（指機器時）、app（指要開出去的那個 port 時）、通用 backend（不另造統一操作介面，見 [ADR 0009](docs/adr/0009-official-tools-plus-mise-tasks-no-unified-framework.md)）
 
 **連線**:
 從連的那一方到服務中間怎麼走，只看雙方在不在同一台、在不在同一個 tailnet：同一台直接連，tailnet 內走 ssh 轉發或 `tailscale serve`，tailnet 外給公開網址。
