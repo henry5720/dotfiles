@@ -43,6 +43,12 @@ class TasksFileTest(unittest.TestCase):
                 with self.subTest(task=name):
                     self.assertTrue(str(task["run_windows"]).isascii())
 
+    def test_windows_share_starts_cloudflared_without_inheriting_the_output_pipe(self):
+        # Start-Process -Redirect* 讓 cloudflared 繼承呼叫端的 pipe,接 pipe 跑時卡住(desktop 實測)
+        run = load_tasks()["share"]["run_windows"]
+        self.assertIn("'--logfile', $l", run)
+        self.assertNotIn("-RedirectStandard", run)
+
 
 @unittest.skipUnless(MISE, "這台沒有 mise")
 class MiseHome(unittest.TestCase):
