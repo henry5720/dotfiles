@@ -97,7 +97,7 @@ Driver 被別的程式關掉（實測用 `Stop-Process -Force` 模擬）後，`s
 
 步驟（從 Linux，`<host>` 是 SSH alias，例如 `desktop`）：
 
-1. 確認那台 herdr server 在登入的 session（[`herdr-workflow` 的 server.md](https://github.com/henry5720/agent-config/blob/main/skills/herdr-workflow/server.md)）：`SessionId` 是 1 以上。是 0 就停，不在 session 0 的 pane 裡試。
+1. 確認那台 herdr server 在登入的 session（[`herdr-sop` 的 server.md](https://github.com/henry5720/agent-config/blob/main/skills/herdr-sop/server.md)）：`SessionId` 是 1 以上。是 0 就停，不在 session 0 的 pane 裡試。
 2. 開自己的 workspace，不用別人的 pane：
 
    ```bash
@@ -167,7 +167,7 @@ Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然
 | repo | 改了哪裡 | 怎麼退 |
 |---|---|---|
 | dotfiles | `home/dot_config/mise/conf.d/tasks.toml` 的〈2. cua〉段（[#493](https://github.com/henry5720/dotfiles/issues/493)、[#500](https://github.com/henry5720/dotfiles/issues/500)）；這份文件（#491～#494） | 刪掉那段任務再 `chezmoi apply`；已經起的 Driver 不受影響 |
-| agent-config | `skills/windows-access/cua.md`、`skills/windows-access/SKILL.md`、`skills/device-access/SKILL.md`（[agent-config #199](https://github.com/henry5720/agent-config/issues/199)）；`skills/remote-access/SKILL.md`、`docs/skills/device-access.md`、`docs/skills/script-inventory.md` 和兩支 CLI 的 `--help` 文字（#494） | `git revert` 這兩張 ticket 的 commit（SHA 在各 issue 的關單留言），再 `skillshare sync` |
+| agent-config | `skills/windows-sop/cua.md`、`skills/windows-sop/SKILL.md`、`skills/device-access/SKILL.md`（[agent-config #199](https://github.com/henry5720/agent-config/issues/199)）；`skills/remote-access/SKILL.md`、`docs/skills/device-access.md`、`docs/skills/script-inventory.md` 和兩支 CLI 的 `--help` 文字（#494） | `git revert` 這兩張 ticket 的 commit（SHA 在各 issue 的關單留言），再 `skillshare sync` |
 
 ## 登入自啟
 

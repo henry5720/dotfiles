@@ -1,7 +1,7 @@
 # Windows 桌面：windows-mcp
 
 讓別台的 agent 操作某台 Windows 的 GUI app（截圖、點擊、打字）。agent 怎麼做寫在 agent-config 的
-[`windows-access` skill](https://github.com/henry5720/agent-config/blob/main/skills/windows-access/SKILL.md)；
+[`windows-sop` skill](https://github.com/henry5720/agent-config/blob/main/skills/windows-sop/SKILL.md)；
 這份是你自己在 agent 那台（例如 company-ec2）要打的常用指令。
 
 - **agent 跟那台 Windows 同一台**（那台 WSL 裡的 Claude Code、Codex）：`mcp.yaml` 的 `windows-mcp` 走 stdio，client 用時才帶起來，裝好就好，下面都不用。
@@ -43,5 +43,5 @@ Unregister-ScheduledTask -TaskName remote-access-windows-mcp -Confirm:$false
 
 `up` 的錯誤訊息和 tailscale-serve 模式的坑見 remote-access 的
 [reference.md](https://github.com/henry5720/agent-config/blob/main/skills/remote-access/reference.md)；
-server 本身的坑（`/mcp/` 307、`Host` 檢查、session 順序）見 windows-access 的
-[reference.md](https://github.com/henry5720/agent-config/blob/main/skills/windows-access/reference.md)。
+server 本身的坑（`/mcp/` 307、`Host` 檢查、session 順序）見 windows-sop 的
+[reference.md](https://github.com/henry5720/agent-config/blob/main/skills/windows-sop/reference.md)。
