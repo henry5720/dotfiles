@@ -84,7 +84,9 @@ jobs:
 
       - name: clone agent-config(e2e 從這裡複製真腳本)
         run: |
-          git clone --depth 1 https://github.com/henry5720/agent-config.git "$RUNNER_TEMP/agent-config"
+          # 同名分支存在就用它（跨 repo 的 spec 兩邊一起改），否則用預設分支
+          git clone --depth 1 --branch "${{ github.head_ref || github.ref_name }}" https://github.com/henry5720/agent-config.git "$RUNNER_TEMP/agent-config" \
+            || git clone --depth 1 https://github.com/henry5720/agent-config.git "$RUNNER_TEMP/agent-config"
           echo "AGENT_CONFIG_DIR=$RUNNER_TEMP/agent-config" >> "$GITHUB_ENV"
 
       - name: e2e.sh ${{ matrix.target }}

@@ -90,9 +90,9 @@ def main():
     assert not Path(system_config).exists(), "Refuse to inspect host system OpenCode config"
     assert "PYTHONUTF8" not in env and "PYTHONIOENCODING" not in env
     source = Path(env["APPDATA"]) / "skillshare"
-    shutil.copytree(args.source / "skills/remote-access", source / "skills/remote-access")
-    if (args.source / "skills/device-access").is_dir():
-        shutil.copytree(args.source / "skills/device-access", source / "skills/device-access")
+    # 新入口 windows-mcp-hosts 在 windows-sop；舊兩個入口（Deprecated）只驗還在、能跑。
+    for skill in ("remote-access", "device-access", "windows-sop"):
+        shutil.copytree(args.source / "skills" / skill, source / "skills" / skill)
     config_dir = root / "opencode config 空白"
     config_dir.mkdir()
     env["OPENCODE_CONFIG_DIR"] = str(config_dir)
@@ -119,7 +119,7 @@ sys.stdin=Input()
 runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
 ''', encoding="utf-8")
     env["NATIVE_MCP_SERVER"] = str(args.source / "tests/fixtures/native_mcp_server.py")
-    services = yaml.safe_load((source / "skills/remote-access/services.example.yaml").read_text(encoding="utf-8"))
+    services = yaml.safe_load((source / "skills/windows-sop/services.example.yaml").read_text(encoding="utf-8"))
     services["services"]["windows-mcp"]["proxy"] = {"local_stdio_windows": {
         "command": sys.executable, "args": [str(backend), "serve", "--transport", "stdio"]}}
     services_file = root / "services 空白.yaml"
@@ -127,7 +127,7 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
     env["REMOTE_ACCESS_SERVICES"] = str(services_file)
     # 真來源的原 server definition → 真 Skillshare；不手寫 OpenCode 的 command／schema。
     portable = yaml.safe_load((args.source / "mcp.yaml").read_text(encoding="utf-8"))["servers"]["windows-mcp"]
-    assert portable["command"] in ("remote-access", "device-access")
+    assert portable["command"] == "windows-mcp-hosts"
     assert portable["args"] == ["mcp", "windows-mcp"]
     portable["targets"] = ["opencode"]
     (source / "mcp.yaml").write_text(yaml.safe_dump({"servers": {"windows-mcp": portable}}), encoding="utf-8")
@@ -190,6 +190,8 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
             (config_dir / "opencode.json").write_bytes(raw_config)
         assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Bridge unexpectedly launched backend"
         entry = portable["command"]
+        # installer 預設三個入口；舊兩個 Deprecated 但仍要安裝、能跑，直到另一張票移除。
+        entries = ",".join(["device-access", "remote-access", entry])
         # 最小 offline probe：同一個已存在 UV 路徑，只測 batch 讀取，不啟 UV、不改 codepage。
         assert args.uv.is_file()
         cmd = str(Path(env["SYSTEMROOT"]) / "System32/cmd.exe")
@@ -216,13 +218,13 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         print("GREEN=PRODUCTION_TEMPLATE_ASCII_WINPS51_PARSED; resolver not executed", flush=True)
         run([powershell, "-NoProfile", "-NonInteractive", "-File",
              str(args.dotfiles / "script/tests/compile-windows-device-entry.ps1"), "-Uv", str(args.uv),
-             "-SourceRoot", str(source), "-Destination", str(bin_dir), "-Entries", entry], env, cwd)
+             "-SourceRoot", str(source), "-Destination", str(bin_dir), "-Entries", entries], env, cwd)
         installer_args = [powershell, '-NoProfile', '-NonInteractive', '-File',
                           str(args.dotfiles / 'script/tests/compile-windows-device-entry.ps1'),
-                          '-Uv', str(args.uv), '-SourceRoot', str(source), '-Destination', str(bin_dir), '-Entries', entry]
+                          '-Uv', str(args.uv), '-SourceRoot', str(source), '-Destination', str(bin_dir), '-Entries', entries]
         checks_args = [powershell, '-NoProfile', '-NonInteractive', '-File',
                        str(args.dotfiles / 'script/tests/windows-device-installer-checks.ps1'),
-                       '-Uv', str(args.uv), '-SourceRoot', str(source), '-Entries', entry]
+                       '-Uv', str(args.uv), '-SourceRoot', str(source), '-Entries', entries]
         run(checks_args, env, cwd)
         run([powershell,'-NoProfile','-NonInteractive','-File',
              str(args.dotfiles / 'script/tests/windows-unicode-compiler-checks.ps1'),
@@ -245,28 +247,21 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
             requirements.write_bytes(original_requirements)
         run(installer_args, env, cwd)
         assert requirements.read_bytes() == original_requirements
-        if entry == 'device-access':
-            check_resolver(run, args.mise, args.uv, powershell, production_path, args.dotfiles,
-                           env, root, cwd, source, bin_dir)
-            run(installer_args, env, cwd)
-        else:
-            print('NOT_TESTED=rendered hook resolver success; A lacks required device entry', flush=True)
+        check_resolver(run, args.mise, args.uv, powershell, production_path, args.dotfiles,
+                       env, root, cwd, source, bin_dir)
+        run(installer_args, env, cwd)
         launcher = bin_dir / (entry + ".exe")
         assert launcher.is_file()
         # 與 harness bootstrap 不同的空 cache，讓真 launcher 自己重建 source requirements。
         env["UV_CACHE_DIR"] = str(root / "launcher cold cache")
         # 同一 v1 argv 的直接UV對照，使用另一個空cache，不替native冷啟動暖cache。
         direct = run([str(args.uv), "run", "--quiet", "--no-project", "--python", ">=3.11",
-                      "--with-requirements", str(source / "skills/remote-access/scripts/requirements-mcp.txt"),
-                      "python", "-B", str(source / "skills" / entry / "scripts" / entry), "--help"],
+                      "--with-requirements", str(source / "skills/windows-sop/scripts/requirements-mcp.txt"),
+                      "python", "-B", str(source / "skills/windows-sop/scripts" / entry), "--help"],
                      {**env, "UV_CACHE_DIR": str(root / "direct uv cold cache")}, cwd, creationflags=0x08000000)
         assert direct["stdout"], "Direct UV source help must produce output"
         # 先量冷啟動CLI，不讓MCP client的request timeout掩蓋stdio／依賴／argv問題。
-        expected_entries = ["remote-access"]
-        if (source / "skills/device-access/scripts/device-access").is_file():
-            expected_entries.append("device-access")
-        else:
-            print("NOT_TESTED=device-access; absent from this fixed A candidate", flush=True)
+        expected_entries = ["remote-access", "device-access", entry]
         for name in expected_entries:
             exe = bin_dir / (name + ".exe")
             assert exe.is_file(), "Required compatibility launcher missing: " + name
@@ -275,17 +270,8 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         result = probe(JOB, run, args.opencode, env, cwd, root, "raw-native-exe")
         if result["exit"] or not is_connected(result["stdout"]):
             raise RuntimeError("Native exe did not complete MCP connection; no deployment")
-        if entry == 'device-access':
-            try:
-                run([str(args.opencode), 'mcp', 'add', '--global', 'windows-mcp', '--',
-                     'remote-access', 'mcp', 'windows-mcp'], env, cwd)
-                legacy = probe(JOB, run, args.opencode, env, cwd, root, 'B-legacy-alias-compatibility')
-                assert is_connected(legacy['stdout']), legacy
-                print('GREEN=B_LEGACY_ALIAS_TRUE_OPENCODE; compatibility config, not raw exporter', flush=True)
-            finally:
-                (config_dir / 'opencode.json').write_bytes(raw_config)
-        for name in expected_entries:
-            check_gateway_bytes(JOB, bin_dir / (name + '.exe'), env, cwd)
+        # 舊入口的 mcp 子指令已刪；MCP 只走 windows-mcp-hosts。
+        check_gateway_bytes(JOB, bin_dir / (entry + '.exe'), env, cwd)
         methods = [json.loads(line)["method"] for line in Path(env["NATIVE_MCP_WIRE"]).read_text().splitlines()]
         assert "initialize" in methods and "tools/list" in methods, methods
         rows = [json.loads(line) for line in Path(env["NATIVE_MCP_LOG"]).read_text().splitlines()]

@@ -103,7 +103,7 @@ jobs:
         run: |
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
-            $consumer = 'ad7c3a17ce0d57decb3ad73afd305f2e2973a89e'
+            $consumer = 'bcf6104017a19e49480a06fd1d17c66ee9b4dca5'
             $phase = 'full'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
@@ -133,6 +133,7 @@ jobs:
           sparse-checkout: |
             /skills/remote-access/
             /skills/device-access/
+            /skills/windows-sop/
             /tests/fixtures/native_mcp_server.py
             /mcp.yaml
       - name: 核對實際 checkout 並跑隔離 fixture

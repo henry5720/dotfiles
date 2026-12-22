@@ -23,7 +23,7 @@ foreach($case in @('candidate','signaled','timeout','waitfailed')) {
     if(($code.Split(@($before),[StringSplitOptions]::None)).Count -ne 2){throw 'Prequery insertion not unique'}
     $prepare='                using(var prepare=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepare")) using(var prepared=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepared")) { prepare.Set(); if(!prepared.WaitOne(10000)) throw new TimeoutException("regression prepare"); }'
     $compileCode=$code
-    if ((Get-DeviceEntryTextHash $current) -cne '1441d53183ecbc0964eb1e2cb310b2d32bd833b5d5922cc8eb33af7e7e6d68f4') {throw 'Candidate fixed hash drift'}
+    if ((Get-DeviceEntryTextHash $current) -cne '972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d') {throw 'Candidate fixed hash drift'}
     $code=$current
     $compileCode=$current
     if($case -ne 'candidate') {

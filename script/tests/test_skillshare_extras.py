@@ -229,17 +229,17 @@ class SkillshareConfigTest(unittest.TestCase):
 
     @staticmethod
     def windowsify(text):
-        """Linux 的路徑換成 skillshare 在 Windows 存檔的樣子:設定目錄在 %AppData%,~ 開頭的路徑用反斜線。"""
+        """Linux 的路徑換成 skillshare 在 Windows 存檔的樣子:設定目錄在 %AppData%,~ 開頭的路徑仍是斜線(v0.38.8 起,#520)。"""
         text = text.replace("~/.config/skillshare", "~/AppData/Roaming/skillshare")
-        return re.sub(r"~/\S*", lambda m: m.group(0).replace("/", "\\"), text)
+        return text
 
-    def test_windows_paths_use_appdata_and_backslashes(self):
+    def test_windows_paths_use_appdata_and_slashes(self):
         out = self.run_windows(ALL)
-        self.assertIn("      path: ~\\.claude\\skills\n", out)
+        self.assertIn("      path: ~/.claude/skills\n", out)
         self.assertNotIn("source:", self.section(out, "extras"))
-        self.assertIn("  skills: ~\\AppData\\Roaming\\skillshare\\skills\n", out)
-        self.assertNotIn("/", out)
-        self.assertNotIn(".config\\skillshare", out)
+        self.assertIn("  skills: ~/AppData/Roaming/skillshare/skills\n", out)
+        self.assertNotIn("\\", out)
+        self.assertNotIn(".config/skillshare", out)
 
     def test_windows_matches_linux_for_same_input(self):
         # Windows 沒有 sh,另寫一份 Go template;同一批輸入,輸出要跟 Linux 那份只差路徑

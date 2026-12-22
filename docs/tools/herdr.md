@@ -113,7 +113,7 @@ herdr 的 server 和 pane 都繼承它。Linux 沒有這個差別，經 ssh 起 
 - pane 裡走 junction 回「未受信任的掛接點」
 
 要換回來由 agent 照 agent-config 的
-[`herdr-workflow` skill〈server〉](https://github.com/henry5720/agent-config/blob/main/skills/herdr-workflow/server.md) 做，
+[`herdr-sop` skill〈server〉](https://github.com/henry5720/agent-config/blob/main/skills/herdr-sop/server.md) 做，
 你只要在它停 server 前按一次 Enter（會關掉那台所有 pane）。
 
 `[server] allow_unelevated_clients` 不開：它只讓一般 terminal 連得上，pane 還是完整管理員權限、session 0。

@@ -35,22 +35,27 @@ agent 跑在另一台時，它的 `localhost` 不是你的；用哪一條只看�
 
 ## 判準
 
-先問連的人在不在你的 tailnet，再問開出去的那台要不要加進你的 tailnet：
+先問連的人在不在你的 tailnet；不在就先 Funnel、不行換 quick tunnel：
 
 ```
 連的人在 tailnet 內？
 ├─ 是 → 直接連 tailnet IP：ssh -L／ssh -R／tailscale serve，不開公網   → tailnet 內
 └─ 否 → 要給他一個公開網址
-        開出去的那台要加進你的 tailnet？
-        ├─ 要（或已經在）→ Tailscale Funnel                          → tailnet 外
-        └─ 不要（別人的機器、臨時借用）→ Cloudflare quick tunnel     → tailnet 外
+        先 Funnel，不行換 cloudflared
+        ├─ 1. tailscale 有登入 → Tailscale Funnel                    → tailnet 外
+        └─ 2. Funnel 不行（沒登入、沒開 Funnel、ACL 不允許）→ Cloudflare quick tunnel
 ```
 
 - **連的人在 tailnet 內就不開公網。** 公開網址誰拿到都能連，能不開就不開。
-- **tailnet 外只看「那台要不要加進你的 tailnet」**，網址固不固定、能開幾個 port 這些是次要差異，
-  見[比較表](#比較表)。那台已經在你的 tailnet 時預設用 Funnel：網址固定、沒有「只給測試」的限制。
-  不是你的機器、不想拿你的帳號把它加進來，就用 quick tunnel。
+- **tailnet 外不用判斷是誰的 tailnet。** 別人的機器登入他自己的 tailnet，只要那個 tailnet 允許 Funnel 也能用；不行就退到 quick tunnel。
+  網址固不固定、能開幾個 port 這些是次要差異，見[比較表](#比較表)。
 - **ssh 一律走 tailnet。** 不另外架 Cloudflare Access SSH，也不把 22 開到公網。
+- **tailnet 外先 Funnel，不行換 cloudflared。** 兩條都在前景跑，Ctrl+C 就收，開出的網址由它們自己印：
+  `tailscale funnel <port>`；失敗（沒開 Funnel、ACL 不允許、Linux 非 root 要先一次 `sudo tailscale set --operator=$USER`）就
+  `cloudflared tunnel --url http://localhost:<port>`。錯誤訊息會說是哪一項，不用另外判斷。
+  只給自己 tailnet 裡的裝置看就別開公網，用 [`tailscale serve`](#tailscale-serve)（一行、不開公網）。
+- **剛開好網址不一定馬上連得到**（2026-12-21 實測）：Funnel 的 ts.net 名稱在公網 DNS 要等一陣子，有的 resolver 會把「查無此名」記到約 5 分鐘；quick tunnel 的網址約 30–90 秒後才連得到。
+  Windows 上，在 ssh session 裡開的 tunnel 會隨 ssh 關掉一起死，要在桌面的終端機開。
 - 不在這份範圍：有公開 IP 的 VPS 維持現狀（直接連它的公開 IP）；Cloudflare named tunnel、自己的網域不用。
 
 ## tailnet 內
@@ -287,7 +292,7 @@ code-server 本身就能開 terminal，給出去等於給整台機器；它的�
 
 ## 比較表
 
-tailnet 外的兩種做法：
+兩條的差異（先 Funnel，失敗才換 quick tunnel）：
 
 | | Tailscale Funnel | Cloudflare quick tunnel |
 |---|---|---|
@@ -297,12 +302,12 @@ tailnet 外的兩種做法：
 | SSE | 支援（官方文件沒列限制） | 官方說不支援；實測單次請求的 SSE 回應收得到，長時間 stream 未測 |
 | 並行請求 | 官方文件沒寫上限 | 200，超過回 `429` |
 | 官方定位 | beta | 只給測試、開發 |
-| 開的那台要有 | 登入你 tailnet 的 tailscale | `cloudflared` |
+| 開的那台要有 | 登入 tailnet 的 tailscale，且該 tailnet 允許 Funnel | `cloudflared` |
 
 出處：[Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)、
 [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)。
 
-ngrok 這類工具也做得到同一件事，這裡只用 Funnel（那台在 tailnet 裡）和 quick tunnel（不在、免帳號）。
+ngrok 這類工具也做得到同一件事，這裡只用 Funnel（先試）和 quick tunnel（Funnel 不行時退到它，免帳號）。
 
 ## 共通規則
 

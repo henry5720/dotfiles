@@ -69,11 +69,28 @@ class WindowsDeviceEntryRenderTest(unittest.TestCase):
         self.assertNotIn('.local/bin/remote-access', managed)
         self.assertNotIn('.local/bin/device-access', managed)
 
+    def test_windows_mcp_hosts_launcher_points_at_windows_sop(self):
+        template = (ROOT / 'home/dot_local/bin/symlink_windows-mcp-hosts.tmpl').read_text()
+        target = self.renderer.run(ENVS['debian-root'], 'execute-template', stdin=template).strip()
+        self.assertEqual(target, '/home/snapshot/.config/skillshare/skills/windows-sop/scripts/windows-mcp-hosts')
+        managed = self.renderer.run({**ENVS['windows'], 'tools': ['agent-config']},
+                                    'managed', '--path-style=relative').splitlines()
+        self.assertNotIn('.local/bin/windows-mcp-hosts', managed)
+
+    def test_native_entry_knows_windows_mcp_hosts(self):
+        launcher = (ROOT / 'home/.chezmoitemplates/windows-device-launcher.cs').read_text()
+        self.assertIn('"windows-mcp-hosts"', launcher)
+        self.assertIn('"windows-sop"', launcher)
+        out = self.render(['agent-config'])
+        self.assertIn("'windows-mcp-hosts.exe','windows-mcp-hosts.json'", out)
+        # 舊 agent-config 沒有 windows-sop 時只裝舊兩個入口，不能因此整個失敗
+        self.assertIn("skills\\windows-sop\\scripts\\windows-mcp-hosts", out)
+
     def test_posix_aliases_follow_agent_config_selection(self):
         for tools in ([], ['agent-config']):
             managed = self.renderer.run({**ENVS['debian-root'], 'tools':tools},
                                         'managed', '--path-style=relative').splitlines()
-            for entry in ('remote-access', 'device-access'):
+            for entry in ('remote-access', 'device-access', 'windows-mcp-hosts'):
                 self.assertEqual('.local/bin/' + entry in managed, bool(tools))
             self.assertNotIn('.chezmoiscripts/zy-device-entry.ps1', managed)
 

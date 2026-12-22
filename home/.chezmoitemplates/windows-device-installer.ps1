@@ -1,5 +1,5 @@
 $script:DeviceEntryOwner = 'dotfiles/windows-device-entry'
-$script:DeviceEntryAllowed = @('remote-access.exe','remote-access.json','device-access.exe','device-access.json','device-entry-owned.json')
+$script:DeviceEntryAllowed = @('remote-access.exe','remote-access.json','device-access.exe','device-access.json','windows-mcp-hosts.exe','windows-mcp-hosts.json','device-entry-owned.json')
 
 function Convert-DeviceEntryMap($Value) {
     if ($Value -is [Management.Automation.PSCustomObject]) {
@@ -178,7 +178,7 @@ function Read-DeviceEntryOwner($Directory, [switch]$SkipFiles) {
     }
     if ($owner.files -isnot [Collections.IDictionary] -or -not $owner.entries -or -not $owner.source -or -not $owner.request) { throw 'Incomplete owned manifest' }
     foreach ($entry in $owner.entries) {
-        if ($entry -cnotin @('remote-access','device-access') -or -not $owner.files.ContainsKey($entry + '.exe') -or -not $owner.files.ContainsKey($entry + '.json')) { throw 'Incomplete owned alias' }
+        if ($entry -cnotin @('remote-access','device-access','windows-mcp-hosts') -or -not $owner.files.ContainsKey($entry + '.exe') -or -not $owner.files.ContainsKey($entry + '.json')) { throw 'Incomplete owned alias' }
     }
     foreach ($name in $owner.files.Keys) {
         if ($name -notin $script:DeviceEntryAllowed -or $name -eq 'device-entry-owned.json') { throw 'Unknown owned file name' }
@@ -252,7 +252,7 @@ function Install-DeviceEntry {
     param([Parameter(Mandatory=$true)][string]$Uv,
           [string]$SourceRoot,
           [Parameter(Mandatory=$true)][string]$RegisteredPath,
-          [string[]]$Entries = @('remote-access','device-access'))
+          [string[]]$Entries)
     $ErrorActionPreference = 'Stop'
     if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSEdition -ne 'Desktop' -or
         $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { throw 'Requires WinPS5.1 / FullLanguage / existing .NET compiler; no policy bypass' }
@@ -262,23 +262,33 @@ function Install-DeviceEntry {
     if (-not (Test-DeviceEntryPathList $env:PATH $directory)) { Write-Warning 'PATH is registered but this process is stale; restart the client yourself' }
     $uvPath = Resolve-DeviceEntryPath $Uv 'Leaf'
     if ([IO.Path]::GetFileName($uvPath) -ine 'uv.exe') { throw 'Expected resolved uv.exe, not a shell or another service' }
-    $Entries = @($Entries | Sort-Object -Unique)
-    if ($Entries -contains 'device-access' -and $Entries -notcontains 'remote-access') { $Entries = @('remote-access') + $Entries }
-    $Entries = @($Entries | Sort-Object -Unique)
     $journalPath = Join-Path $directory 'device-entry-update.json'
     $old = Read-DeviceEntryOwner $directory -SkipFiles:(Test-Path -LiteralPath $journalPath)
     if (-not $SourceRoot) { $SourceRoot = if ($old) { $old.source } else { Join-Path $env:APPDATA 'skillshare' } }
     $sourcePath = Resolve-DeviceEntryPath $SourceRoot 'Container'
     $requirements = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\remote-access\scripts\requirements-mcp.txt') 'Leaf'
+    $hostsScript = Join-Path $sourcePath 'skills\windows-sop\scripts\windows-mcp-hosts'
+    if (-not $Entries) {
+        $Entries = @('remote-access','device-access')
+        if (Test-Path -LiteralPath $hostsScript -PathType Leaf) { $Entries += 'windows-mcp-hosts' }
+    }
+    $Entries = @($Entries | Sort-Object -Unique)
+    if ($Entries -contains 'device-access' -and $Entries -notcontains 'remote-access') { $Entries = @('remote-access') + $Entries }
+    $Entries = @($Entries | Sort-Object -Unique)
+    $skillOf = @{'remote-access'='remote-access'; 'device-access'='device-access'; 'windows-mcp-hosts'='windows-sop'}
     foreach ($entry in $Entries) {
-        if ($entry -cnotin @('remote-access','device-access')) { throw 'Unsupported native entry' }
-        $null = Resolve-DeviceEntryPath (Join-Path $sourcePath "skills\$entry\scripts\$entry") 'Leaf'
+        if ($entry -cnotin @($skillOf.Keys)) { throw 'Unsupported native entry' }
+        $null = Resolve-DeviceEntryPath (Join-Path $sourcePath ('skills\' + $skillOf[$entry] + '\scripts\' + $entry)) 'Leaf'
     }
     $uvIdentity = Invoke-DeviceEntryProbe $uvPath '--version'
     if ($uvIdentity -notmatch '^uv ') { throw ('UV identity mismatch: ' + $uvIdentity) }
     if (-not $script:DeviceEntryCode) { throw 'Missing fixed repository CSharp source' }
     $codeHash = Get-DeviceEntryTextHash $script:DeviceEntryCode
     $request = [ordered]@{code=$codeHash; uv=$uvPath; source=$sourcePath; requirements=(Get-DeviceEntryHash $requirements); entries=$Entries}
+    if ($Entries -contains 'windows-mcp-hosts') {
+        $hostsRequirements = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\windows-sop\scripts\requirements-mcp.txt') 'Leaf'
+        $request['hosts_requirements'] = Get-DeviceEntryHash $hostsRequirements
+    }
     $requestJson = $request | ConvertTo-Json -Depth 5 -Compress
     $requestHash = Get-DeviceEntryTextHash $requestJson
     $lockPath = Join-Path $directory 'device-entry-install.lock'
