@@ -1,38 +1,25 @@
 # 驗證：合併、部署與 Windows 實機清單
 
-從 [`AGENTS.md`](../../AGENTS.md)〈怎麼驗證〉連過來；準備合併、安排受控部署、改到 Windows 會部署的檔案或照 spec 做事時讀。
+從 [`AGENTS.md`](../../AGENTS.md)〈怎麼驗證〉連過來；準備合併、合併後部署驗收、改到 Windows 會部署的檔案或照 spec 做事時讀。
 
-## 合併前先選驗證項目
+## 合併與部署驗收
 
-| 階段 | 要確認的事 | 不代表什麼 |
+| 階段 | 誰 | 做什麼 |
 |---|---|---|
-| 合併（merge） | source review 與需求核對完成；相關自動回歸與 CI 通過；相關實機項目已驗或符合下述後補條件 | 不授權對任何裝置 sync／apply |
-| 部署（deploy） | 擁有人另行授權裝置、版本與操作範圍，完成備份／回復準備，再做受控驗收 | merge 或 CI 成功不代表日常配置已驗 |
-| 發布（release） | 彙整實際版本、必要前提、驗證結果與未驗範圍，依發布要求決定是否可交付 | 已 merge 不等於可發布；尚未過的部署 gate 仍要保留 |
+| 合併前 | agent | CI，加上不用 apply、從分支直接跑得了的實機項目（例如從 worktree 直接跑新入口接正式主機） |
+| 合併 | 擁有人 | 看 PR 的 `## 驗證` 後合併。沒有任何實機項目的 PR 照 `AGENTS.md` 設 auto-merge |
+| 合併後 | agent，不另外問 | 在擁有人的機器 pull、sync、apply，跑剩下的實機項目，issue 附證據後關 |
 
-1. 每張 PR 列出改動的主要路徑、受影響裝置與相關測試；Windows 從下表選實機項目，並說明不適用的項目。字形、互動 shell 或 UI 與此次改動無關時，不綁成所有 Windows PR 的合併條件。
-2. 以待合併 head 核對 source review、需求與相關自動回歸／CI；記錄 run head、實際 checkout 與測試對象版本。pending／未執行不算 pass，舊 head 的綠燈不能代替新 head。失敗 CI 不能靠後補實機豁免；已知不相關失敗也要附原因與證據，由擁有人明確決定如何處理，agent 不自行忽略。
-3. 決定相關實機項目要在合併前完成，還是能移到受控部署驗收；按下一節記錄。PR 的 `## 驗證` 分列 PASS／FAIL／未驗及追蹤連結，條件未滿足就保留 gate，由人決定 merge。
+1. 每張 PR 列出改動的主要路徑、受影響裝置與相關測試；Windows 從下面的實機清單選項目，並說明不適用的項目。
+2. 以待合併 head 核對 source review、需求與 CI；pending／未執行不算 pass，舊 head 的綠燈不能代替新 head。失敗 CI 不能靠實機驗收抵銷；已知不相關的失敗附原因與證據，由擁有人決定。
+3. PR 的 `## 驗證` 分列合併前 PASS／FAIL／未驗，和合併後要跑的項目。
 
-### 哪些實機驗收可後補
+硬限制：
 
-**權限、登入 session、常駐服務、安全政策、資料破壞或難以回復的變更，以及主要路徑只能在真機驗或仍有未知高風險時，保留合併前實機 gate。** 有部分 CI 或可 `git revert`，不足以證明這些變更可後補。
-
-字形、日常 PowerShell profile 相容性、企業環境適用性等，可在不涉及上述高風險且相關主要路徑已有自動證據時，交擁有人決定是否留到受控部署；不是預設低風險，也不表示安全政策改動可延期。後補必須全部具備：
-
-- 擁有人明確接受未驗風險，追蹤 issue 保持 OPEN，指定負責人；PR 用 `Refs`，不讓 merge 自動關閉尚未完成的驗收 issue。
-- 指定驗收裝置、範圍與完成期限；指定裝置、取得該次受控驗收部署授權並完成備份前，禁止任何部署，不能換台猜測。條件備齊後僅可做該次受控驗收部署；驗收通過前禁止擴散部署／正式發布，通過後仍依另行授權的範圍擴散。記錄實際 source／部署 SHA 與尚未驗的項目。
-- 部署前備份將修改的持久設定，記錄原 bytes／hash 等必要回復依據與停止條件；驗收失敗即停止擴散，由擁有人確認回復，保留後續第三方修改。**`git revert` 只還原 repo commit，不等於還原已部署設定、服務狀態或資料。** 備份不得公開私人內容。
-- 部署／驗收另取得授權；merge 不授權 agent 切日常 checkout、sync、apply 或操作桌面。驗完更新 issue 的 PASS／FAIL／未驗與證據，全部完成才關閉。
-
-### 選擇例子
-
-| PR | 選哪些項目／目前決定 |
-|---|---|
-| [Terminal selector PR475](https://github.com/henry5720/dotfiles/pull/475) | 主要選 selector 多候選／byte 冪等回歸與 Windows CI，再驗 Terminal UI 存檔穩定及相關互動 shell。擁有人已接受本次單次例外：先合通過 review／CI 的修正，實機後補由 [issue483](https://github.com/henry5720/dotfiles/issues/483) 追蹤；裝置未指定，部署仍被 gate 擋住，issue 不因 merge 關閉。 |
-| [native 入口 PR482](https://github.com/henry5720/dotfiles/pull/482) | 選 compiler／Unicode TEMP／installer／生命週期與 MCP 協定回歸及相關 Windows CI，不因無關字形綁全部 UI 檢查；真 backend／企業政策另列未驗並按風險判斷 gate。既有 Windows full 失敗仍須解決，不能援用 PR475 後補例外，或只拿 native fixture 綠燈覆蓋。 |
-
-PR475 是已獲准的個案；本節一般流程需經此文件 PR review 與 merge 才生效，不回溯改寫既有驗收證據或替其他 PR 自動解除 gate。
+- **實機驗收留在合併前**：權限、安全政策、排程／常駐服務、chezmoi 管不到的系統設定（registry、sudo 設定等）、會刪資料的改動。這些 `git revert` 救不回來。
+- **PR 寫 `Refs`**，驗收 issue 等合併後實機驗完才關。
+- **source 有未提交改動的機器跳過**：apply 前先看 `chezmoi git -- status`，不乾淨就回報、不 stash、不 pull（可能是別的 session 的工作）。
+- **任一台驗收失敗就停**：不再 apply 其他台，回報後由擁有人決定是否 revert。chezmoi 管的檔都在 git，revert 後再 apply 就回到原狀。
 
 ## Windows CI gate 的專用 PowerShell 測試
 
@@ -64,7 +51,7 @@ config 樣板的 windows 分支)時:
 2. 改到 `home/` 的 PR 會自動跑 `.github/workflows/windows.yml`:在 Windows runner 上照 Runbook 從零
    `init --apply`(精簡、完整各一次),再跑下表「CI」欄標 ✅ 的項目,用 `gh pr checks` 看結果。
    ◐ 是 CI 只驗了一部分,剩下的那半還要實機
-3. PR 的 `## 驗證` 段列出與變更相關、CI 未涵蓋的實機項目，依上節決定合併前 gate 或受控部署後補；不適用項目說明原因。能在已授權 Windows 環境下指令的項目由 agent 執行，互動登入與 agent session 仍由人做。
+3. PR 的 `## 驗證` 段列出與變更相關、CI 未涵蓋的實機項目，依〈合併與部署驗收〉分成合併前、合併後；不適用項目說明原因。互動登入與實際開 agent session 由人做，其他由 agent 執行。
 
 runner 測不到、一定要實機的情況(說明在 workflow 開頭):runner 的家目錄是全新的(沒有使用者自己的設定檔、
 手寫的 `$PROFILE`、「文件」沒被 OneDrive 接管)、UAC 關著、Developer Mode 開著、pwsh 7、Git 與企業版 MSI 的 Chrome 預裝、
@@ -72,7 +59,7 @@ runner 測不到、一定要實機的情況(說明在 workflow 開頭):runner �
 
 | # | 時機 | 在 Windows 上做 | 預期 | CI |
 |---|---|---|---|---|
-| 1 | 改到部署檔案或腳本 | `chezmoi apply` 後 `chezmoi diff` | 只有略過彙整 `zz-install-failed-summary.ps1`(`run_after_`,每次都列,ADR 0006) | ✅ |
+| 1 | 改到部署檔案或腳本 | `chezmoi apply` 後 `chezmoi diff` | 只有每次都跑的 `run_after_`:略過彙整 `zz-install-failed-summary.ps1`(ADR 0006)、原生入口 `zy-device-entry.ps1` | ✅ |
 | 2 | 改到 Documents／PowerShell profile 路徑 | `[Environment]::GetFolderPath('MyDocuments') -eq "$HOME\Documents"` | `True` | ✅ |
 | 3 | 改到 shell／profile／提示列或其依賴 | 開 `pwsh`、`powershell`;再跑 `pwsh -c 'echo hi'` | 開 shell 印 fastfetch、提示列是 starship、沒有紅字、有 `z`;`pwsh -c` 只印 `hi` | ◐ 只驗 `-c` 只印 `hi`、找得到 starship |
 | 4 | 改到執行政策或受其限制的腳本入口 | `Get-ExecutionPolicy -List` | 第一個不是 `Undefined` 的是 `RemoteSigned`、`Unrestricted` 或 `Bypass` | |
@@ -104,7 +91,7 @@ source 從 CRLF 變 LF,所有 `run_onchange_*.ps1` 的內容雜湊都會變,這�
 部署出去的一般檔(mise 設定、starship、PowerShell profile…)也改寫成 LF 一次。已經照順序做錯、`\r` 寫進去了的話,
 補做重新 checkout 再 `chezmoi apply` 一次就恢復。
 
-以下只用於擁有人另行授權的隔離驗收環境，不套用到日常已配置主機；先依上節完成範圍與備份／回復準備。
+以下只用於擁有人另行授權的隔離驗收環境，不套用到日常已配置主機（日常主機照〈合併與部署驗收〉合併後再 apply）。
 
 在 Windows 上測還沒 merge 的分支:`chezmoi init --branch <分支> henry5720`(已經裝過就
 `chezmoi git -- checkout <分支>` 再 `chezmoi update`)。merge 後 `chezmoi git -- checkout main` 再
@@ -114,4 +101,4 @@ source 從 CRLF 變 LF,所有 `run_onchange_*.ps1` 的內容雜湊都會變,這�
 
 照 spec 做(`/implement-spec`)時,每張 ticket 只跑單元測試(含 `test_render_snapshot.py` 的渲染快照,快照有變的格子逐格說明原因);
 容器 e2e 三個目標、macOS workflow、Windows 實機清單,以及在這台跑 `chezmoi --source <integration worktree>/home diff`
-(只看、不 apply:已經裝好的機器換到這個分支會被改到什麼),在 integration 分支所有 ticket 併完後各跑一次。依本文件挑出相關 Windows 實機項目；必要自動驗證與合併前實機 gate 通過、後補條件完整記錄後，才把 PR 標成 ready；ready 仍不授權 merge 或部署。
+(只看、不 apply:已經裝好的機器換到這個分支會被改到什麼),在 integration 分支所有 ticket 併完後各跑一次。依本文件挑出相關 Windows 實機項目；合併前的實機項目通過、合併後要跑的項目列進 `## 驗證` 後，才把 PR 標成 ready；merge 由擁有人決定。

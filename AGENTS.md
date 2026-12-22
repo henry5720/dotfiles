@@ -104,7 +104,7 @@ Linux、Termux 的容器 e2e 也有 CI:`.github/workflows/linux-e2e.yml` 在 `ub
 (`script/tests/container.sh` 的 `make_fixtures`)。改 agent-config 這兩支腳本時,`AGENT_CONFIG_DIR` 指到自己的 worktree。
 檢查清單與環境變數(`E2E_TAG`、`E2E_KEEP`、`AGENT_CONFIG_DIR`)寫在腳本開頭。要驗證從零安裝就跑 e2e,**不要拿自己的家目錄 `chezmoi init` 來試**。
 
-準備合併或安排部署時，先讀 [`docs/agents/verification.md`](docs/agents/verification.md#合併前先選驗證項目) 的 gate 與後補條件；merge 不授權 sync／apply。
+準備合併或合併後部署驗收時，先讀 [`docs/agents/verification.md`](docs/agents/verification.md#合併與部署驗收)：哪些實機項目合併前驗、合併後 agent 怎麼 apply 驗收。
 開完 PR 跑 `gh pr merge --auto --merge`，CI 全過 GitHub 自動合併。PR 還有未完成的實機 gate 時不設，由擁有人決定。
 改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、config 樣板的 windows 分支)時，跑相關單元測試與 Windows CI，依該文件[實機清單](docs/agents/verification.md#windows-實機清單)選與改動相關的項目。
 
