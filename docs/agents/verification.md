@@ -8,16 +8,16 @@
 |---|---|---|
 | 合併前 | agent | CI，加上不用 apply、從分支直接跑得了的實機項目（例如從 worktree 直接跑新入口接正式主機） |
 | 合併 | 擁有人 | 看 PR 的 `## 驗證` 後合併。沒有任何實機項目的 PR 照 `AGENTS.md` 設 auto-merge |
-| 合併後 | agent，不另外問 | 在擁有人的機器 pull、sync、apply，跑剩下的實機項目，issue 附證據後關 |
+| 合併後 | agent，不另外問 | 在擁有人自己日常用、已用 chezmoi 部署本 repo 的機器（不含公司、客戶或別人的主機）pull、sync、apply，跑剩下的實機項目，issue 附證據後關；有機器被跳過或還沒驗，issue 留 open、留言列出哪幾台 |
 
-1. 每張 PR 列出改動的主要路徑、受影響裝置與相關測試；Windows 從下面的實機清單選項目，並說明不適用的項目。
+1. 每張 PR 列出改動的主要路徑、受影響裝置與相關測試；Windows 從下面的實機清單選項目，並說明不適用的項目；與這次改動無關的項目不列。
 2. 以待合併 head 核對 source review、需求與 CI；pending／未執行不算 pass，舊 head 的綠燈不能代替新 head。失敗 CI 不能靠實機驗收抵銷；已知不相關的失敗附原因與證據，由擁有人決定。
 3. PR 的 `## 驗證` 分列合併前 PASS／FAIL／未驗，和合併後要跑的項目。
 
 硬限制：
 
-- **實機驗收留在合併前**：權限、安全政策、排程／常駐服務、chezmoi 管不到的系統設定（registry、sudo 設定等）、會刪資料的改動。這些 `git revert` 救不回來。
-- **PR 寫 `Refs`**，驗收 issue 等合併後實機驗完才關。
+- **實機驗收留在合併前**：權限、登入 session、安全政策、排程／常駐服務、chezmoi 管不到的系統設定（registry、sudo 設定等）、會刪資料的改動。這些 `git revert` 救不回來。要 apply 才驗得到的，在隔離環境測分支（下方「測還沒 merge 的分支」那段）或停下來問擁有人，不延到合併後。
+- **有合併後實機項目的 PR 寫 `Refs`，不寫 `Closes`**：驗收 issue 等合併後實機驗完才關。
 - **source 有未提交改動的機器跳過**：apply 前先看 `chezmoi git -- status`，不乾淨就回報、不 stash、不 pull（可能是別的 session 的工作）。
 - **任一台驗收失敗就停**：不再 apply 其他台，回報後由擁有人決定是否 revert。chezmoi 管的檔都在 git，revert 後再 apply 就回到原狀。
 
@@ -59,7 +59,7 @@ runner 測不到、一定要實機的情況(說明在 workflow 開頭):runner �
 
 | # | 時機 | 在 Windows 上做 | 預期 | CI |
 |---|---|---|---|---|
-| 1 | 改到部署檔案或腳本 | `chezmoi apply` 後 `chezmoi diff` | 只有每次都跑的 `run_after_`:略過彙整 `zz-install-failed-summary.ps1`(ADR 0006)、原生入口 `zy-device-entry.ps1` | ✅ |
+| 1 | 改到部署檔案或腳本 | `chezmoi apply` 後 `chezmoi diff` | 只有每次都跑的 `run_after_`:略過彙整 `zz-install-failed-summary.ps1`(ADR 0006)、原生入口 `zy-device-entry.ps1`(有勾 agent-config 時) | ✅ |
 | 2 | 改到 Documents／PowerShell profile 路徑 | `[Environment]::GetFolderPath('MyDocuments') -eq "$HOME\Documents"` | `True` | ✅ |
 | 3 | 改到 shell／profile／提示列或其依賴 | 開 `pwsh`、`powershell`;再跑 `pwsh -c 'echo hi'` | 開 shell 印 fastfetch、提示列是 starship、沒有紅字、有 `z`;`pwsh -c` 只印 `hi` | ◐ 只驗 `-c` 只印 `hi`、找得到 starship |
 | 4 | 改到執行政策或受其限制的腳本入口 | `Get-ExecutionPolicy -List` | 第一個不是 `Undefined` 的是 `RemoteSigned`、`Unrestricted` 或 `Bypass` | |

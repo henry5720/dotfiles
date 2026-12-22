@@ -9,6 +9,6 @@
 | 待接 | open、沒有 assignee，通常貼 `ready-for-agent` | 開 issue；`/to-tickets` 拆出來的預設貼 `ready-for-agent` |
 | 進行中 | open、assign 給某人 | 確認沒有開著的 blocker、沒有別人接，assign 自己 |
 | 卡住 | open、assign 還在，最新留言寫卡在哪 | 留言，不關 |
-| 完成 | closed | 留言寫 commit 和怎麼驗的，再關；或 PR／commit message 寫 `Closes #N`，進預設分支時 GitHub 自動關 |
+| 完成 | closed | 留言寫 commit 和怎麼驗的，再關；或 PR／commit message 寫 `Closes #N`，進預設分支時 GitHub 自動關（有合併後實機項目的 PR 寫 `Refs`，驗完再關） |
 
 spec 和 agent-runner 做的 sub-issue 也照這張表。spec 的 ticket 和 spec 本身什麼時候關，照 `issue-status` skill〈完成〉的例外。
