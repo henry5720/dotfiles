@@ -945,16 +945,15 @@ class WindowsDeployTest(unittest.TestCase):
                 self.assertNotIn("fixture-secret", models + code)
                 self.assertIn("{{ .codexLbApiKey }}", code)
 
-    def test_pi_settings_pins_four_values_and_keeps_pi_state(self):
-        # pi 自己寫的 lastChangelogVersion 留著;四個值都對時原樣輸出,pi 改過排版也不出 diff
+    def test_pi_settings_pins_only_packages_and_keeps_pi_state(self):
         target = ".pi/agent/settings.json"
-        pinned = {"defaultProvider": "codex-lb", "defaultModel": "gpt-6.1-sol", "defaultThinkingLevel": "medium",
-                  "packages": ["npm:pi-subagents@0.90.0", "npm:cc-safety-net@2.9.0"]}
+        pinned = {"packages": ["npm:pi-subagents@0.90.0", "npm:cc-safety-net@2.9.0"]}
         self.assertEqual(json.loads(self.cat_bytes(target, b"", ["pi"], ROOT)), pinned)
-        drifted = json.dumps({"lastChangelogVersion": "1.7.0", "defaultModel": "gpt-6-luna"}).encode()
-        self.assertEqual(json.loads(self.cat_bytes(target, drifted, ["pi"], ROOT)),
-                         pinned | {"lastChangelogVersion": "1.7.0"})
-        same = json.dumps({"lastChangelogVersion": "1.7.0"} | pinned, indent=4).encode()
+        state = {"lastChangelogVersion": "1.7.0", "defaultProvider": "custom",
+                 "defaultModel": "my-model", "defaultThinkingLevel": "high"}
+        drifted = json.dumps(state | {"packages": []}).encode()
+        self.assertEqual(json.loads(self.cat_bytes(target, drifted, ["pi"], ROOT)), state | pinned)
+        same = json.dumps(state | pinned, indent=4).encode()
         self.assertEqual(self.cat_bytes(target, same, ["pi"], ROOT), same)
 
     def test_windows_opencode_json_ends_with_one_newline(self):
