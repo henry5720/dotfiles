@@ -954,7 +954,7 @@ class WindowsDeployTest(unittest.TestCase):
 
     def test_pi_settings_pins_only_packages_and_keeps_pi_state(self):
         target = ".pi/agent/settings.json"
-        pinned = {"packages": ["npm:pi-subagents@0.90.0", "npm:cc-safety-net@2.9.0"]}
+        pinned = {"packages": ["npm:pi-subagents@0.91.0", "npm:cc-safety-net@2.12.7"]}
         self.assertEqual(json.loads(self.cat_bytes(target, b"", ["pi"], ROOT)), pinned)
         state = {"lastChangelogVersion": "1.7.0", "defaultProvider": "custom",
                  "defaultModel": "my-model", "defaultThinkingLevel": "high"}

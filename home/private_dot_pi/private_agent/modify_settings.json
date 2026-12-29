@@ -1,6 +1,6 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- /* 只固定 packages。模型、provider 和思考強度由 Pi 儲存。要保留 pi install 新增的套件，請加到下方清單。 */ -}}
-{{- $packages := list "npm:pi-subagents@0.90.0" "npm:cc-safety-net@2.9.0" -}}
+{{- $packages := list "npm:pi-subagents@0.91.0" "npm:cc-safety-net@2.12.7" -}}
 {{- $settings := dict -}}
 {{- if trim .chezmoi.stdin }}{{ $settings = fromJson .chezmoi.stdin }}{{ end -}}
 {{- if not (kindIs "map" $settings) }}{{ fail "~/.pi/agent/settings.json 必須是 JSON 物件({...}),先手動修好再 apply" }}{{ end -}}
