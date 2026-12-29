@@ -11,10 +11,10 @@
 #   E2E_TAG=<字串>   容器名與映像 tag 的後綴,平行跑時避免撞名(預設 local)
 #   E2E_KEEP=1       跑完不刪容器,方便 `docker exec -it <容器> bash` 進去看
 #   AGENT_CONFIG_DIR=<路徑>  agent-config 的 checkout(預設 ~/.config/skillshare),找不到就直接失敗。
-#                    改 agent-config 的 playwright-extension-attach、remote-access 時指到自己的 worktree
+#                    改 agent-config 的 playwright-extension-attach、windows-mcp-hosts 時指到自己的 worktree
 #
 # 測的是 repo 的工作目錄(含未 commit 的修改)加上 AGENT_CONFIG_DIR 指定的 agent-config checkout,不經過 GitHub。
-# agent-config 在容器裡是假 remote(container.sh 的 make_fixtures):playwright-extension-attach、remote-access 是從那份 checkout
+# agent-config 在容器裡是假 remote(container.sh 的 make_fixtures):playwright-extension-attach、windows-mcp-hosts 是從那份 checkout
 # 複製的真腳本(工作目錄的現況,含未 commit),其他 skill 都是 fixture 自己寫的假檔。
 # dotfiles 這邊:
 # 工作目錄在主機上包成一個暫時的 git repo 放進容器,先 cp 成 chezmoi 的 source(~/.local/share/chezmoi),
@@ -151,16 +151,18 @@ check_playwright_extension_attach() {  # check_playwright_extension_attach <有�
   fi
 }
 
-# 連線(#380):~/.local/bin/remote-access 指向 agent-config 的 remote-access skill,勾了 agent-config 才部署;
-# fixture 放的是 agent-config 的真腳本,見 container.sh。
-REMOTE_ACCESS_TARGET='$HOME/.config/skillshare/skills/remote-access/scripts/remote-access'
-check_remote_access() {  # check_remote_access <有沒有勾 agent-config:yes|no>
+# 多台 Windows 的 MCP 入口:~/.local/bin/windows-mcp-hosts 指向 agent-config 的 windows-sop skill,勾了 agent-config 才部署;
+# fixture 放的是 agent-config 的真腳本,見 container.sh。舊的 remote-access、device-access 已移除(agent-config#210)。
+WINDOWS_MCP_HOSTS_TARGET='$HOME/.config/skillshare/skills/windows-sop/scripts/windows-mcp-hosts'
+check_windows_mcp_hosts() {  # check_windows_mcp_hosts <有沒有勾 agent-config:yes|no>
   if [ "$1" = yes ]; then
-    check "remote-access 指向 agent-config 的腳本,--help 有輸出" \
-      "[ \"\$(readlink ~/.local/bin/remote-access)\" = \"$REMOTE_ACCESS_TARGET\" ] && remote-access --help | grep -q 'remote-access funnel'"
+    check "windows-mcp-hosts 指向 agent-config 的腳本,--help 有輸出" \
+      "[ \"\$(readlink ~/.local/bin/windows-mcp-hosts)\" = \"$WINDOWS_MCP_HOSTS_TARGET\" ] && windows-mcp-hosts --help | grep -q 'windows-mcp-hosts up'"
+    check "舊的 remote-access、device-access symlink 在 apply 時清掉" \
+      "ln -sfn /nonexistent ~/.local/bin/remote-access && ln -sfn /nonexistent ~/.local/bin/device-access && chezmoi apply --no-tty --force ~/.local/bin && [ ! -L ~/.local/bin/remote-access ] && [ ! -L ~/.local/bin/device-access ]"
   else
-    check "沒有 ~/.local/bin/remote-access(沒勾 agent-config 不部署)" \
-      "[ ! -e ~/.local/bin/remote-access ] && [ ! -L ~/.local/bin/remote-access ]"
+    check "沒有 ~/.local/bin/windows-mcp-hosts(沒勾 agent-config 不部署)" \
+      "[ ! -e ~/.local/bin/windows-mcp-hosts ] && [ ! -L ~/.local/bin/windows-mcp-hosts ]"
   fi
 }
 
@@ -683,7 +685,7 @@ scenario_ubuntu() {
     "! chezmoi state dump --format json | jq -e '[.scriptState[].name] | index(\".chezmoiscripts/termux-reload-settings.sh\")'"
   check_no_browser_wrappers
   check_playwright_extension_attach yes
-  check_remote_access yes
+  check_windows_mcp_hosts yes
   check_codex_permissions
   check_zsh_env "getent passwd \$(id -un) | cut -d: -f7"
   check "有 root 走 chsh:~/.bashrc 沒加切 zsh 那段、~/.profile 不是 dotfiles 補的" \
@@ -1312,10 +1314,10 @@ scenario_termux() {
   # openssh 是 Termux 的基底套件;ssh client 補裝、userspace tailscale 的 ProxyCommand 只看 Linux(#216)
   check "ssh config 已部署、沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
     "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/opt/openssh ]"
-  # playwright-extension-attach、remote-access 要勾 agent-config 才部署,Termux 沒有
+  # playwright-extension-attach、windows-mcp-hosts 要勾 agent-config 才部署,Termux 沒有
   check_no_browser_wrappers
   check_playwright_extension_attach no
-  check_remote_access no
+  check_windows_mcp_hosts no
   check "~/.termux/font.ttf 是 Hack Nerd Font Regular" \
     "echo '$HACK_SHA256  .termux/font.ttf' | sha256sum -c - && grep -aq 'Hack Nerd Font' ~/.termux/font.ttf"
   check "~/.local/share/fonts/HackNerdFont-Regular.ttf 是指向 ~/.termux/font.ttf 的 symlink" \
@@ -1648,7 +1650,7 @@ noroot_full_checks() {
   check_no_browser_wrappers
   # playwright-cli 沒有 libatomic 裝不了、完整不勾(#342),playwright-extension-attach 不部署
   check_playwright_extension_attach no
-  check_remote_access yes
+  check_windows_mcp_hosts yes
   check "modify-template 照常產出 ~/.claude/settings.json" \
     "jq -e '.enabledPlugins[\"chrome-devtools-mcp@claude-plugins-official\"] == false' ~/.claude/settings.json"
   check "第二次 apply exit 0、mise 的安裝腳本沒重跑" \

@@ -35,4 +35,5 @@ agent-config 有新缺口時，先回頭問上面兩層做不做得到，不是�
 
 - 沒有單一指令能列出所有服務的狀態，要看 `mise -C $HOME tasks ls --global` 找任務，各工具仍用自己的方式查詢。
 - 沒有 mise 時，使用者仍能走官方路徑。
-- `device-access`、`remote-access` 分兩步停用：先讓新路徑可用、舊的印 Deprecated，真正移除另開 ticket。
+- `device-access`、`remote-access` 分兩步停用：先讓新路徑可用、舊的印 Deprecated，再移除（[agent-config #210](https://github.com/henry5720/agent-config/issues/210)）。
+- `windows-mcp-hosts` 沿用舊 CLI 的配置路徑、`REMOTE_ACCESS_*`、state 目錄和 task 名，不改名：要遷移每台的私人設定與排程，沒有好處。

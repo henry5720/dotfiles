@@ -31,7 +31,7 @@ try {
     } finally { $env:Path = $originalPath }
     Install-DeviceEntry -Uv $uv -RegisteredPath $registered | ConvertTo-Json -Compress
 } catch {
-    skip_fail 'device-access / remote-access' ((T '{{ "原生入口未更新：{0}。既有 owned 版本保留；檢查 Skillshare 註冊 PATH、UV 與 source 前提，必要時自行重啟 client。更新 journal 尚在時需重跑生成器恢復，不要刪除陌生檔案或停掉別的程序。" | b64enc }}') -f $_.Exception.Message)
+    skip_fail 'windows-mcp-hosts' ((T '{{ "原生入口未更新：{0}。既有 owned 版本保留；檢查 Skillshare 註冊 PATH、UV 與 source 前提，必要時自行重啟 client。更新 journal 尚在時需重跑生成器恢復，不要刪除陌生檔案或停掉別的程序。" | b64enc }}') -f $_.Exception.Message)
 }
 exit 0
 {{ end -}}

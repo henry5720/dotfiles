@@ -56,7 +56,7 @@ foreach($case in @('missing-compiler','syntax-error','timeout')) {
             Set-Item Function:Invoke-DeviceEntryCompiler -Value ([scriptblock]::Create($functionText.Replace($point,'$start.FileName = $env:NATIVE_TEST_COMPILER')))
             $reason='Native compiler timeout'
         }
-        RejectCompiler {Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries $entries -RegisteredPath $program|Out-Null} $reason
+        RejectCompiler {Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -RegisteredPath $program|Out-Null} $reason
         if((OutputSnapshot) -cne $old){throw 'Compiler failure changed owned old outputs'}
         if((ScratchSnapshot) -cne $beforeScratch){throw 'Compiler scratch was not cleaned'}
         if($case -eq 'timeout') {

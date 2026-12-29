@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WF = ROOT / '.github/workflows'
 
-# 改之前 on.pull_request.paths 的清單（macos、windows 的 push.paths 與此相同）
+# 改之前 on.pull_request.paths 的清單（device-entry 的入口 symlink 後來只剩 windows-mcp-hosts；macos、windows 的 push.paths 與此相同）
 OLD_PATHS = {
     'macos': ['home/**', '.github/workflows/macos.yml'],
     'windows': [
@@ -20,8 +20,8 @@ OLD_PATHS = {
     ],
     'windows-device-entry': [
         '.github/workflows/windows-device-entry.yml', 'home/.chezmoiignore',
-        'home/.chezmoitemplates/windows-device-*', 'home/dot_local/bin/*remote-access*',
-        'home/dot_local/bin/*device-access*', 'home/.chezmoiscripts/*device*',
+        'home/.chezmoitemplates/windows-device-*', 'home/dot_local/bin/*windows-mcp-hosts*',
+        'home/.chezmoiscripts/*device*',
         'home/.chezmoiscripts/*skillshare*', 'home/.chezmoiscripts/*agent-config*',
         'home/dot_config/opencode/modify_private_opencode.json.tmpl',
         'home/AppData/Roaming/skillshare/modify_config.yaml',

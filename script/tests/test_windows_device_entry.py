@@ -56,18 +56,11 @@ class WindowsDeviceEntryRenderTest(unittest.TestCase):
         self.assertIn("GetEnvironmentVariable('Path','User')", out)
         self.assertIn('restart the client yourself', out)
 
-    def test_posix_new_alias_and_old_alias_share_source(self):
-        for entry in ('remote-access', 'device-access'):
-            template = (ROOT / 'home/dot_local/bin' / ('symlink_' + entry + '.tmpl')).read_text()
-            target = self.renderer.run(ENVS['debian-root'], 'execute-template', stdin=template).strip()
-            self.assertEqual(target, '/home/snapshot/.config/skillshare/skills/' + entry + '/scripts/' + entry)
-
     def test_windows_never_manages_posix_symlinks(self):
         managed = self.renderer.run({**ENVS['windows'], 'tools':['agent-config']},
                                     'managed', '--path-style=relative').splitlines()
         self.assertIn('.chezmoiscripts/zy-device-entry.ps1', managed)
-        self.assertNotIn('.local/bin/remote-access', managed)
-        self.assertNotIn('.local/bin/device-access', managed)
+        self.assertNotIn('.local/bin/windows-mcp-hosts', managed)
 
     def test_windows_mcp_hosts_launcher_points_at_windows_sop(self):
         template = (ROOT / 'home/dot_local/bin/symlink_windows-mcp-hosts.tmpl').read_text()
@@ -83,15 +76,18 @@ class WindowsDeviceEntryRenderTest(unittest.TestCase):
         self.assertIn('"windows-sop"', launcher)
         out = self.render(['agent-config'])
         self.assertIn("'windows-mcp-hosts.exe','windows-mcp-hosts.json'", out)
-        # 舊 agent-config 沒有 windows-sop 時只裝舊兩個入口，不能因此整個失敗
+        # 不讀 agent-config 已刪的 skill：新舊兩種 agent-config 都裝得起來
+        self.assertNotIn('skills\\remote-access', out)
+        self.assertNotIn('skills\\device-access', out)
         self.assertIn("skills\\windows-sop\\scripts\\windows-mcp-hosts", out)
 
     def test_posix_aliases_follow_agent_config_selection(self):
         for tools in ([], ['agent-config']):
             managed = self.renderer.run({**ENVS['debian-root'], 'tools':tools},
                                         'managed', '--path-style=relative').splitlines()
-            for entry in ('remote-access', 'device-access', 'windows-mcp-hosts'):
-                self.assertEqual('.local/bin/' + entry in managed, bool(tools))
+            self.assertEqual('.local/bin/windows-mcp-hosts' in managed, bool(tools))
+            for entry in ('remote-access', 'device-access'):
+                self.assertNotIn('.local/bin/' + entry, managed)
             self.assertNotIn('.chezmoiscripts/zy-device-entry.ps1', managed)
 
     def test_target_order_is_after_install_sync_before_summary(self):

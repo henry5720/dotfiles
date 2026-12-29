@@ -9,7 +9,7 @@
 #   CTR    容器名稱
 # 環境變數 E2E_KEEP=1:結束時不刪容器(cleanup 讀它)。
 # 環境變數 AGENT_CONFIG_DIR:agent-config 的 checkout(預設 ~/.config/skillshare),make_fixtures 從這裡複製
-#   playwright-extension-attach 與 remote-access 的腳本;找不到就 exit 1。
+#   playwright-extension-attach 與 windows-mcp-hosts 的腳本;找不到就 exit 1。
 
 # ===============================================================
 # 輸出
@@ -38,7 +38,7 @@ cleanup() {
 #                        origin 是 GitHub 的 HTTPS URL
 #   $FIX/key、key.pub     假 key(authorized_keys 測 authorized_keys.local 的 key 留著用)
 #   $FIX/agent-config.git agent-config 的假 remote(bare repo,內容是三個 skill(e2e-hello、
-#                        browser-sop 的真 playwright-extension-attach、remote-access 的真腳本,從 $AGENT_CONFIG_DIR 複製)+ 一個 MCP server + extras/ 的 AGENTS.md 與 agent-commit)
+#                        browser-sop 的真 playwright-extension-attach、windows-sop 的真 windows-mcp-hosts,從 $AGENT_CONFIG_DIR 複製)+ 一個 MCP server + extras/ 的 AGENTS.md 與 agent-commit)
 # CTR_USER／CTR_HOME 由 setup_<目標> 設定。
 make_fixtures() {
   FIX=$CTR_HOME/e2e-fixtures
@@ -68,15 +68,15 @@ make_fixtures() {
   printf -- '---\nname: browser-sop\ndescription: e2e 測試用\n---\nhello\n' > "$tmp/ac/skills/browser-sop/SKILL.md"
   cp "$attach_src" "$tmp/ac/skills/browser-sop/scripts/playwright-extension-attach"
   chmod +x "$tmp/ac/skills/browser-sop/scripts/playwright-extension-attach"
-  # remote-access 的 symlink 要驗 --help(#380),同樣放真腳本(入口加同目錄的子命令模組)
-  local ra_src=${AGENT_CONFIG_DIR:-$HOME/.config/skillshare}/skills/remote-access/scripts
-  if [ ! -f "$ra_src/remote-access" ]; then
-    red "找不到 $ra_src/remote-access:設 AGENT_CONFIG_DIR=<agent-config 的 checkout> 再跑"
+  # windows-mcp-hosts 的 symlink 要驗 --help,同樣放真腳本(入口加同目錄的子命令模組)
+  local hosts_src=${AGENT_CONFIG_DIR:-$HOME/.config/skillshare}/skills/windows-sop/scripts
+  if [ ! -f "$hosts_src/windows-mcp-hosts" ]; then
+    red "找不到 $hosts_src/windows-mcp-hosts:設 AGENT_CONFIG_DIR=<agent-config 的 checkout> 再跑"
     exit 1
   fi
-  mkdir -p "$tmp/ac/skills/remote-access"
-  printf -- '---\nname: remote-access\ndescription: e2e 測試用\n---\nhello\n' > "$tmp/ac/skills/remote-access/SKILL.md"
-  cp -r "$ra_src" "$tmp/ac/skills/remote-access/scripts"
+  mkdir -p "$tmp/ac/skills/windows-sop"
+  printf -- '---\nname: windows-sop\ndescription: e2e 測試用\n---\nhello\n' > "$tmp/ac/skills/windows-sop/SKILL.md"
+  cp -r "$hosts_src" "$tmp/ac/skills/windows-sop/scripts"
   printf 'servers:\n  e2e-mcp:\n    url: https://example.com/mcp\n    targets: [claude]\n' > "$tmp/ac/mcp.yaml"
   mkdir -p "$tmp/ac/extras/agents-md"
   printf 'e2e-agents\n' > "$tmp/ac/extras/agents-md/AGENTS.md"

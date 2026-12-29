@@ -41,8 +41,7 @@ jobs:
             '.github/workflows/windows-device-entry.yml'
             'home/.chezmoiignore'
             'home/.chezmoitemplates/windows-device-*'
-            'home/dot_local/bin/*remote-access*'
-            'home/dot_local/bin/*device-access*'
+            'home/dot_local/bin/*windows-mcp-hosts*'
             'home/.chezmoiscripts/*device*'
             'home/.chezmoiscripts/*skillshare*'
             'home/.chezmoiscripts/*agent-config*'
@@ -91,7 +90,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: 依事件選擇並驗證固定 SHA
+      - name: 依事件選擇並驗證 SHA
         id: refs
         shell: pwsh
         env:
@@ -103,7 +102,8 @@ jobs:
         run: |
           if ($env:EVENT -ceq 'pull_request') {
             $producer = $env:PR_HEAD_SHA
-            $consumer = 'bcf6104017a19e49480a06fd1d17c66ee9b4dca5'
+            # agent-config 不釘版本，用最新的 main（同 windows.yml）；要測別的 commit 用 workflow_dispatch
+            $consumer = (git ls-remote https://github.com/henry5720/agent-config.git refs/heads/main) -split '\s+' | Select-Object -First 1
             $phase = 'full'
           } elseif ($env:EVENT -ceq 'workflow_dispatch') {
             $producer = $env:INPUT_DOTFILES_SHA
@@ -131,8 +131,6 @@ jobs:
           path: consumer
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /skills/remote-access/
-            /skills/device-access/
             /skills/windows-sop/
             /tests/fixtures/native_mcp_server.py
             /mcp.yaml

@@ -7,7 +7,7 @@ Windows 主機勾了 agent-config 後，skillshare 把 agent-config 的 skill �
 盤點的前提：
 
 - 對象是 agent-config `6579bb9` 的 49 支 skill（2026-11-19），只讀 SKILL.md 與附帶的腳本，沒有在 Windows 實機逐支跑過。
-  remote-access、windows-sop 兩列照 [#119](https://github.com/henry5720/agent-config/issues/119) 改名後的版本重看過（2026-11-22）
+  windows-sop 那列照 [#119](https://github.com/henry5720/agent-config/issues/119) 改名後的版本重看過（2026-11-22）
 - agent 是 Windows 上的 Claude Code。agent-config 會一併裝 Git for Windows，Claude Code 有它時 Bash tool 走 Git Bash
   （[官方文件](https://code.claude.com/docs/en/setup#install-on-native-windows)），所以 `bash` 腳本、`grep`、`find`、`~` 路徑都還能用；
   Git Bash 沒有的是 `python3`、`jq`、`uv`、`ss`、`/proc` 裡的行程資訊、`sudo`
@@ -23,8 +23,7 @@ Windows 主機勾了 agent-config 後，skillshare 把 agent-config 的 skill �
 
 | skill | 能用的 | 不能用的 | agent-config issue |
 |---|---|---|---|
-| remote-access | tailnet 內的 ssh 轉發、`tailscale serve`；tailnet 外照 `tailnet-outside.md`〈agent 在原生 Windows〉用 PowerShell 開、驗、收 | `remote-access` 腳本（python3，用 `pgrep`、`SIGHUP`） | [#119](https://github.com/henry5720/agent-config/issues/119) |
-| windows-sop | `windows-mcp-http.ps1 start\|stop\|auth-header`（PowerShell 5.1 或 7） | 同一台的 stdio（`mcp.yaml` 的 `windows-mcp`）：`windows-mcp-stdio` 要在 WSL 跑（`wslpath`） | [#119](https://github.com/henry5720/agent-config/issues/119) |
+| windows-sop | `windows-mcp-http.ps1 start\|stop\|auth-header`（PowerShell 5.1 或 7）；開公開網址照 `tailnet-outside.md` 的 PowerShell 段 | 同一台的 stdio（`mcp.yaml` 的 `windows-mcp`）：`windows-mcp-stdio` 要在 WSL 跑（`wslpath`） | [#119](https://github.com/henry5720/agent-config/issues/119) |
 | browser-sop | headless（`playwright-cli open`）、使用者的獨立 profile | 接插件的 `playwright-extension-attach`（要 `python3`、`/proc`、`mkfifo`）；查 port 的 `ss -ltnp` 換 `Get-NetTCPConnection` | [#96](https://github.com/henry5720/agent-config/issues/96) |
 | verify-in-browser | 用 `playwright-cli` 逐條驗、存證據 | 產報告的 `uv run scripts/render-report.py`（要 uv：勾了 agent-config、`uv` 或 windows-mcp 就由 mise 一併裝）；證據資料夾 `chmod 700` 在 NTFS 不生效 | [#96](https://github.com/henry5720/agent-config/issues/96) |
 | pr-review-and-verify | 審 PR、`gh` 發 comment | 瀏覽器結果的報告靠 verify-in-browser 的 `render-report.py`，同上 | [#96](https://github.com/henry5720/agent-config/issues/96) |

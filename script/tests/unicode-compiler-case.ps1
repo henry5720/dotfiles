@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 $fixed=Join-Path $Dotfiles 'home\.chezmoitemplates\windows-device-launcher.cs'
 $script:DeviceEntryCode=Get-Content -LiteralPath $fixed -Raw -Encoding UTF8
 $hash=Get-DeviceEntryHash $fixed
-if($hash -cne '972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d'){throw 'Fixed CSharp source changed'}
+if($hash -cne '018722ff7f10fc30dfbdfee559465b4c1a46c40e6b023457946809dbedcab015'){throw 'Fixed CSharp source changed'}
 $runtime=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 $script:compiler=Join-Path $runtime 'csc.exe'
 $root=$env:TEMP
@@ -60,13 +60,13 @@ try {
         } finally {$provider.Dispose()}
     } else {Invoke-DirectCompiler $output}
     $result.result='PASS'
-    $manifest=[ordered]@{version=1;uv=$Uv;source=$SourceRoot;entry='remote-access'}
+    $manifest=[ordered]@{version=1;uv=$Uv;source=$SourceRoot;entry='windows-mcp-hosts'}
     Write-DeviceEntryJson ([IO.Path]::ChangeExtension($output,'.json')) $manifest
     $help=Invoke-DeviceEntryProbe $output '--help'
     if(-not $help){throw 'Help empty'}
     $result.help=$true
     # 只替換隔離 source copy，finally恢復；stdout/stderr/exit不由compiler偷改。
-    $entry=Join-Path $SourceRoot 'skills\remote-access\scripts\remote-access'
+    $entry=Join-Path $SourceRoot 'skills\windows-sop\scripts\windows-mcp-hosts'
     $saved=[IO.File]::ReadAllBytes($entry)
     try {
         [IO.File]::WriteAllText($entry,"import sys,json`nprint(json.dumps({'argv':sys.argv[1:]}))`nprint('fixture-stderr',file=sys.stderr)`nsys.exit(int(sys.argv[1]))`n",(New-Object Text.UTF8Encoding $false))
@@ -88,17 +88,17 @@ try {
         # 同正式installer只在此child process注入已成功的compiler function，不改repo/helper。
         function Invoke-DeviceEntryCompiler($OutputPath){Invoke-DirectCompiler $OutputPath}
         $program=Join-Path $env:LOCALAPPDATA 'Programs\skillshare'
-        $installed=Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries @('remote-access') -RegisteredPath $program
+        $installed=Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -RegisteredPath $program
         $owner=Join-Path $program 'device-entry-owned.json'
         $before=Get-DeviceEntryHash $owner
-        $beforeExe=Get-DeviceEntryHash (Join-Path $program 'remote-access.exe')
-        $again=Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries @('remote-access') -RegisteredPath $program
+        $beforeExe=Get-DeviceEntryHash (Join-Path $program 'windows-mcp-hosts.exe')
+        $again=Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -RegisteredPath $program
         if($again.status -ne 'unchanged' -or $again.recompiled -or (Get-DeviceEntryHash $owner) -cne $before){throw 'Installer idempotence failed'}
         $result.idempotent=$true
         $script:DeviceEntryCode += "`nTHIS IS A COMPILE ERROR`n"
         $failed=$false
-        try {$null=Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -Entries @('remote-access') -RegisteredPath $program} catch {$failed=$true}
-        if(-not $failed -or (Get-DeviceEntryHash $owner) -cne $before -or (Get-DeviceEntryHash (Join-Path $program 'remote-access.exe')) -cne $beforeExe){throw 'Failed compiler changed owned version'}
+        try {$null=Install-DeviceEntry -Uv $Uv -SourceRoot $SourceRoot -RegisteredPath $program} catch {$failed=$true}
+        if(-not $failed -or (Get-DeviceEntryHash $owner) -cne $before -or (Get-DeviceEntryHash (Join-Path $program 'windows-mcp-hosts.exe')) -cne $beforeExe){throw 'Failed compiler changed owned version'}
         $result.failed_compile_preserves_owned=$true
     }
 } catch {
