@@ -36,12 +36,12 @@ class CommitAttributionTest(unittest.TestCase):
             json.dumps({"chezmoi": {"homeDir": str(self.home)}}), "execute-template",
         ], input=template.read_bytes()).decode()
 
-    def run_modify(self, template, existing=""):
+    def run_modify(self, template, existing="", os_name="linux"):
         # modify-template(#204 起所有平台):把現有內容放到暫存家目錄,用 chezmoi cat 算出 apply 會寫的內容
         path = self.home / MODIFY_TARGETS[template]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(existing, encoding="utf-8")
-        override = {"chezmoi": {"homeDir": str(self.home)}, "tools": ["claude", "codex", "opencode"]}
+        override = {"chezmoi": {"homeDir": str(self.home), "os": os_name}, "tools": ["claude", "codex", "opencode"]}
         return subprocess.run([
             "chezmoi", "--no-tty", "--source", str(ROOT), "--config", str(self.cfg),
             "--destination", str(self.home), "--override-data", json.dumps(override), "cat", str(path),
@@ -62,6 +62,14 @@ class CommitAttributionTest(unittest.TestCase):
         self.assertEqual(result["hooks"], existing["hooks"])
         self.assertTrue(result["enabledPlugins"]["other-plugin"])
         self.assertEqual(self.run_modify(CLAUDE, first), first)
+
+    def test_claude_uses_bash_for_agent_commands_on_linux_only(self):
+        existing = json.dumps({"env": {"KEEP": "1", "CLAUDE_CODE_SHELL": "/usr/bin/zsh"}})
+        first = self.run_modify(CLAUDE, existing)
+        self.assertEqual(json.loads(first)["env"], {"KEEP": "1", "CLAUDE_CODE_SHELL": shutil.which("bash")})
+        self.assertEqual(self.run_modify(CLAUDE, first), first)
+        self.assertEqual(json.loads(self.run_modify(CLAUDE, existing, "darwin"))["env"], json.loads(existing)["env"])
+        self.assertNotIn("env", json.loads(self.run_modify(CLAUDE, "{}", "darwin")))
 
     def test_codex_appends_attribution_and_preserves_multiline_instructions(self):
         existing = (

@@ -5,7 +5,7 @@
 
 ~/.claude/settings.json 這份大部分不該納管:herdr 與 codegraph 的 hook、claude-hud 的 statusLine、
 autoMode.environment 一整塊機器描述,都是工具自己寫進去、而且會一直變的東西。所以走 modify_,
-只釘必要的 plugin 開關與 commit attribution。
+只釘必要的 plugin 開關、commit attribution,Linux(含 Termux)再加 agent 用的 shell。
 
 釘的是「關掉官方 chrome-devtools plugin」。那個 plugin 的設定在
 ~/.claude/plugins/cache/claude-plugins-official/chrome-devtools-mcp/<版本>/.claude-plugin/plugin.json,
@@ -15,20 +15,30 @@ args 只有 ["chrome-devtools-mcp@<版本>"] —— 沒有 --browser-url,在 WSL
 不釘整個 enabledPlugins:其他 plugin 開關是「裝了什麼」的清單,會一直迭代,
 那種東西記在 docs/new-machine-setup.md 的重建清單裡就好。attribution 只釘 commit,PR 標記與其他工具自行寫入的設定照留。
 
-兩個值都已經對時原樣輸出 stdin:Claude 自己改寫過檔案(縮排、key 順序)後 chezmoi diff 仍是空的;
+env.CLAUDE_CODE_SHELL 讓 agent 的 Bash 工具用 bash,不跟著登入 shell 的 zsh:agent 照 bash 寫指令,在 zsh 會出錯
+(萬用字元沒對到就整行中止、變數不分詞、"$h:A" 被當成修飾符)。使用者自己的終端機不受影響。env 其他變數照留。
+macOS 不釘(內建 bash 是 3.2),Windows 用 Git Bash 本來就是 bash。https://code.claude.com/docs/en/env-vars
+
+值都已經對時原樣輸出 stdin:Claude 自己改寫過檔案(縮排、key 順序)後 chezmoi diff 仍是空的;
 要改時才解析再輸出,這時 key 照字母排。比較時都轉成 JSON:值的型別不對(數字、null)時 eq 不會報錯。
 */ -]]
 [[- $plugin := "chrome-devtools-mcp@claude-plugins-official" -]]
 [[- $commit := "Co-Authored-By: Claude Code <noreply@anthropic.com>" -]]
+[[- $shell := "" -]]
+[[- if has .chezmoi.os (list "linux" "android") ]][[ $shell = lookPath "bash" ]][[ end -]]
 {{- /* chezmoi:modify-template */ -}}
 {{- $plugin := [[ $plugin | toJson ]] -}}
 {{- $commit := [[ $commit | toJson ]] -}}
+{{- $shell := [[ $shell | toJson ]] -}}
 {{- $settings := dict -}}
 {{- if trim .chezmoi.stdin }}{{ $settings = fromJson .chezmoi.stdin }}{{ end -}}
 {{- if not (kindIs "map" $settings) }}{{ fail "~/.claude/settings.json 必須是 JSON 物件({...}),先手動修好再 apply" }}{{ end -}}
 {{- $attribution := get $settings "attribution" -}}
 {{- $plugins := get $settings "enabledPlugins" -}}
-{{- if and (kindIs "map" $attribution) (kindIs "map" $plugins) (eq (get $attribution "commit" | toJson) ($commit | toJson)) (eq (get $plugins $plugin | toJson) "false") -}}
+{{- $env := get $settings "env" -}}
+{{- $shellOk := not $shell -}}
+{{- if and $shell (kindIs "map" $env) }}{{ $shellOk = eq (get $env "CLAUDE_CODE_SHELL" | toJson) ($shell | toJson) }}{{ end -}}
+{{- if and $shellOk (kindIs "map" $attribution) (kindIs "map" $plugins) (eq (get $attribution "commit" | toJson) ($commit | toJson)) (eq (get $plugins $plugin | toJson) "false") -}}
 {{-   .chezmoi.stdin -}}
 {{- else -}}
 {{-   if not (kindIs "map" $attribution) }}{{ $attribution = dict }}{{ end -}}
@@ -37,5 +47,10 @@ args 只有 ["chrome-devtools-mcp@<版本>"] —— 沒有 --browser-url,在 WSL
 {{-   $_ = set $plugins $plugin false -}}
 {{-   $_ = set $settings "attribution" $attribution -}}
 {{-   $_ = set $settings "enabledPlugins" $plugins -}}
+{{-   if $shell -}}
+{{-     if not (kindIs "map" $env) }}{{ $env = dict }}{{ end -}}
+{{-     $_ = set $env "CLAUDE_CODE_SHELL" $shell -}}
+{{-     $_ = set $settings "env" $env -}}
+{{-   end -}}
 {{-   toPrettyJson "  " $settings -}}
 {{- end -}}
