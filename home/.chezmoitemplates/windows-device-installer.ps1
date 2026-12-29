@@ -1,5 +1,8 @@
 $script:DeviceEntryOwner = 'dotfiles/windows-device-entry'
-$script:DeviceEntryAllowed = @('remote-access.exe','remote-access.json','device-access.exe','device-access.json','windows-mcp-hosts.exe','windows-mcp-hosts.json','device-entry-owned.json')
+$script:DeviceEntryCurrent = @('windows-mcp-hosts.exe','windows-mcp-hosts.json','device-entry-owned.json')
+# agent-config #210: retired entries stay readable in an old manifest/journal so an update can remove them.
+$script:DeviceEntryRetired = @('remote-access','device-access')
+$script:DeviceEntryAllowed = $script:DeviceEntryCurrent + @($script:DeviceEntryRetired | ForEach-Object { ($_ + '.exe'); ($_ + '.json') })
 
 function Convert-DeviceEntryMap($Value) {
     if ($Value -is [Management.Automation.PSCustomObject]) {
@@ -167,7 +170,7 @@ function Read-DeviceEntryOwner($Directory, [switch]$SkipFiles) {
     $path = Join-Path $Directory 'device-entry-owned.json'
     if (-not (Test-Path -LiteralPath $path)) {
         if ($SkipFiles) { return $null }
-        foreach ($name in $script:DeviceEntryAllowed) {
+        foreach ($name in $script:DeviceEntryCurrent) {
             if (Test-Path -LiteralPath (Join-Path $Directory $name)) { throw 'Unowned native entry conflict; nothing overwritten' }
         }
         return $null
@@ -178,7 +181,7 @@ function Read-DeviceEntryOwner($Directory, [switch]$SkipFiles) {
     }
     if ($owner.files -isnot [Collections.IDictionary] -or -not $owner.entries -or -not $owner.source -or -not $owner.request) { throw 'Incomplete owned manifest' }
     foreach ($entry in $owner.entries) {
-        if ($entry -cnotin @('remote-access','device-access','windows-mcp-hosts') -or -not $owner.files.ContainsKey($entry + '.exe') -or -not $owner.files.ContainsKey($entry + '.json')) { throw 'Incomplete owned alias' }
+        if ($entry -cnotin (@('windows-mcp-hosts') + $script:DeviceEntryRetired) -or -not $owner.files.ContainsKey($entry + '.exe') -or -not $owner.files.ContainsKey($entry + '.json')) { throw 'Incomplete owned alias' }
     }
     foreach ($name in $owner.files.Keys) {
         if ($name -notin $script:DeviceEntryAllowed -or $name -eq 'device-entry-owned.json') { throw 'Unknown owned file name' }
@@ -190,7 +193,7 @@ function Read-DeviceEntryOwner($Directory, [switch]$SkipFiles) {
             }
         }
     }
-    foreach ($name in $script:DeviceEntryAllowed) {
+    foreach ($name in $script:DeviceEntryCurrent) {
         if (-not $SkipFiles -and $name -ne 'device-entry-owned.json' -and -not $owner.files.ContainsKey($name) -and
             (Test-Path -LiteralPath (Join-Path $Directory $name))) { throw 'Unowned alias conflict' }
     }
@@ -205,8 +208,10 @@ function Complete-DeviceEntryRecovery($Directory) {
     if ($journal.next -isnot [Collections.IDictionary] -or $journal.previous -isnot [Collections.IDictionary] -or
         -not $journal.next.ContainsKey('device-entry-owned.json') -or $journal.next.Count -ne $journal.previous.Count) { throw 'Incomplete recovery journal' }
     foreach ($name in $journal.next.Keys) {
+        # next is null = this update removes the file; only a retired file that had a previous version.
+        $removes = $null -eq $journal.next[$name] -and $name -notin $script:DeviceEntryCurrent -and $journal.previous[$name]
         if ($name -notin $script:DeviceEntryAllowed -or -not $journal.previous.ContainsKey($name) -or
-            $journal.next[$name] -cnotmatch '^[0-9a-f]{64}$' -or
+            (-not $removes -and $journal.next[$name] -cnotmatch '^[0-9a-f]{64}$') -or
             ($journal.previous[$name] -and $journal.previous[$name] -cnotmatch '^[0-9a-f]{64}$')) { throw 'Invalid recovery inventory' }
     }
     $recovery = Join-Path $Directory $journal.recovery
@@ -216,7 +221,8 @@ function Complete-DeviceEntryRecovery($Directory) {
     foreach ($name in $journal.next.Keys) {
         if ($name -notin $script:DeviceEntryAllowed) { throw 'Unknown recovery file' }
         $file = Join-Path $Directory $name
-        if (-not (Test-Path -LiteralPath $file) -or (Get-DeviceEntryHash $file) -cne $journal.next[$name]) { $committed = $false }
+        $current = if (Test-Path -LiteralPath $file) { Get-DeviceEntryHash $file } else { $null }
+        if ($current -cne $journal.next[$name]) { $committed = $false }
     }
     if (-not $committed) {
         foreach ($name in $journal.next.Keys) {
@@ -251,8 +257,7 @@ function Complete-DeviceEntryRecovery($Directory) {
 function Install-DeviceEntry {
     param([Parameter(Mandatory=$true)][string]$Uv,
           [string]$SourceRoot,
-          [Parameter(Mandatory=$true)][string]$RegisteredPath,
-          [string[]]$Entries)
+          [Parameter(Mandatory=$true)][string]$RegisteredPath)
     $ErrorActionPreference = 'Stop'
     if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSEdition -ne 'Desktop' -or
         $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { throw 'Requires WinPS5.1 / FullLanguage / existing .NET compiler; no policy bypass' }
@@ -266,29 +271,14 @@ function Install-DeviceEntry {
     $old = Read-DeviceEntryOwner $directory -SkipFiles:(Test-Path -LiteralPath $journalPath)
     if (-not $SourceRoot) { $SourceRoot = if ($old) { $old.source } else { Join-Path $env:APPDATA 'skillshare' } }
     $sourcePath = Resolve-DeviceEntryPath $SourceRoot 'Container'
-    $requirements = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\remote-access\scripts\requirements-mcp.txt') 'Leaf'
-    $hostsScript = Join-Path $sourcePath 'skills\windows-sop\scripts\windows-mcp-hosts'
-    if (-not $Entries) {
-        $Entries = @('remote-access','device-access')
-        if (Test-Path -LiteralPath $hostsScript -PathType Leaf) { $Entries += 'windows-mcp-hosts' }
-    }
-    $Entries = @($Entries | Sort-Object -Unique)
-    if ($Entries -contains 'device-access' -and $Entries -notcontains 'remote-access') { $Entries = @('remote-access') + $Entries }
-    $Entries = @($Entries | Sort-Object -Unique)
-    $skillOf = @{'remote-access'='remote-access'; 'device-access'='device-access'; 'windows-mcp-hosts'='windows-sop'}
-    foreach ($entry in $Entries) {
-        if ($entry -cnotin @($skillOf.Keys)) { throw 'Unsupported native entry' }
-        $null = Resolve-DeviceEntryPath (Join-Path $sourcePath ('skills\' + $skillOf[$entry] + '\scripts\' + $entry)) 'Leaf'
-    }
+    $requirements = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\windows-sop\scripts\requirements-mcp.txt') 'Leaf'
+    $Entries = @('windows-mcp-hosts')
+    $null = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\windows-sop\scripts\windows-mcp-hosts') 'Leaf'
     $uvIdentity = Invoke-DeviceEntryProbe $uvPath '--version'
     if ($uvIdentity -notmatch '^uv ') { throw ('UV identity mismatch: ' + $uvIdentity) }
     if (-not $script:DeviceEntryCode) { throw 'Missing fixed repository CSharp source' }
     $codeHash = Get-DeviceEntryTextHash $script:DeviceEntryCode
     $request = [ordered]@{code=$codeHash; uv=$uvPath; source=$sourcePath; requirements=(Get-DeviceEntryHash $requirements); entries=$Entries}
-    if ($Entries -contains 'windows-mcp-hosts') {
-        $hostsRequirements = Resolve-DeviceEntryPath (Join-Path $sourcePath 'skills\windows-sop\scripts\requirements-mcp.txt') 'Leaf'
-        $request['hosts_requirements'] = Get-DeviceEntryHash $hostsRequirements
-    }
     $requestJson = $request | ConvertTo-Json -Depth 5 -Compress
     $requestHash = Get-DeviceEntryTextHash $requestJson
     $lockPath = Join-Path $directory 'device-entry-install.lock'
@@ -329,15 +319,13 @@ function Install-DeviceEntry {
             $files[$entry + '.exe'] = Get-DeviceEntryHash $exe
             $files[$entry + '.json'] = Get-DeviceEntryHash $json
         }
-        if ($old) {
-            foreach ($entry in $old.entries) {
-                if ($entry -notin $Entries) { throw 'Refusing implicit removal of an existing alias' }
-            }
-        }
         $owner = [ordered]@{owner=$script:DeviceEntryOwner; version=1; gate_protocol=1; code=$codeHash; request=$requestHash; uv=$uvPath; source=$sourcePath; entries=$Entries; files=$files}
         Write-DeviceEntryJson (Join-Path $stage 'device-entry-owned.json') $owner
         $next = @{}
         foreach ($name in @($files.Keys) + @('device-entry-owned.json')) { $next[$name] = Get-DeviceEntryHash (Join-Path $stage $name) }
+        $retired = @()
+        if ($old) { $retired = @($old.files.Keys | Where-Object { $_ -notin $script:DeviceEntryCurrent } | Sort-Object) }
+        foreach ($name in $retired) { $next[$name] = $null }
         $recoveryName = 'device-entry-recovery-' + [Guid]::NewGuid().ToString('N')
         $recovery = Join-Path $directory $recoveryName
         $previousDir = Join-Path $recovery 'previous'
@@ -350,13 +338,15 @@ function Install-DeviceEntry {
                 $previous[$name] = Get-DeviceEntryHash $current
                 Copy-Item -LiteralPath $current -Destination (Join-Path $previousDir $name)
             } else { $previous[$name] = $null }
-            Copy-Item -LiteralPath (Join-Path $stage $name) -Destination (Join-Path $nextDir $name)
+            if ($next[$name]) { Copy-Item -LiteralPath (Join-Path $stage $name) -Destination (Join-Path $nextDir $name) }
         }
         $journal = [ordered]@{owner=$script:DeviceEntryOwner; version=1; recovery=$recoveryName; previous=$previous; next=$next}
         $journalTemp = Join-Path $recovery 'journal.json'
         Write-DeviceEntryJson $journalTemp $journal
         [IO.File]::Move($journalTemp, $journalPath)
         try {
+            # Move, not delete: a running exe can be renamed but not deleted.
+            foreach ($name in $retired) { [IO.File]::Move((Join-Path $directory $name), (Join-Path $recovery ('retired-' + $name))) }
             foreach ($name in @($files.Keys | Sort-Object) + @('device-entry-owned.json')) {
                 if ($previous[$name] -cne $next[$name]) {
                     Publish-DeviceEntryFile (Join-Path $nextDir $name) (Join-Path $directory $name)

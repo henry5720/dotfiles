@@ -24,7 +24,7 @@ def probe_compiler(run, powershell, args, root, env, cwd, source):
                 lines=[line.split('UNICODE_COMPILER_CASE=',1)[1] for line in result['stdout'].splitlines() if line.startswith('UNICODE_COMPILER_CASE=')]
                 assert len(lines)==1,result
                 data=json.loads(lines[0]);results.append(data)
-                assert data['source_sha256']=='972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d'
+                assert data['source_sha256']=='018722ff7f10fc30dfbdfee559465b4c1a46c40e6b023457946809dbedcab015'
                 assert data['temp']==data['tmp']==str(case)
                 assert Path(data['output']).parent==case
                 print('PROBE_RESULT='+json.dumps(data,ensure_ascii=True),flush=True)

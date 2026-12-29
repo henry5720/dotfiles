@@ -1,10 +1,10 @@
 # 在 Windows 本機按需使用官方 Cua Driver
 
-只用官方 `cua-driver` 指令，在登入中的 Windows 桌面起、查、停 [Cua Driver](https://cua.ai/docs/cua-driver)，不經 `remote-access`／`device-access` 的自製 launcher。
+只用官方 `cua-driver` 指令，在登入中的 Windows 桌面起、查、停 [Cua Driver](https://cua.ai/docs/cua-driver)。
 下面的指令與結果是 2026-12-19 在 desktop、laptop 上用 Cua Driver 0.73.7 實測的（本機：[dotfiles #491](https://github.com/henry5720/dotfiles/issues/491)；Linux 遠端：[dotfiles #492](https://github.com/henry5720/dotfiles/issues/492)；mise 任務：[dotfiles #493](https://github.com/henry5720/dotfiles/issues/493)）。
 逐項實測結果見[實測紀錄](../research/cua-driver-windows.md)。
 從 Linux 用的那條已經包成 mise 全域任務 `cua:remote`，見[〈用 mise 任務〉](#用-mise-任務)；Windows 本機直接用官方指令。
-跟 `remote-access`／`device-access` 舊入口的對照、哪些標了 Deprecated、怎麼退回，見[〈新舊入口對照〉](#新舊入口對照)。
+要拿回以前的自製入口，見[〈退回舊入口〉](#退回舊入口)。
 
 ## 先確認
 
@@ -131,43 +131,17 @@ Driver 被別的程式關掉（實測用 `Stop-Process -Force` 模擬）後，`s
 
 起 Driver 仍要在桌面 session（SSH 的 `serve` 被官方拒絕，跟 #4957 無關），所以即使改走 SSH MCP，「起」還是經 herdr，或由擁有人決定開[登入自啟](#登入自啟)。
 
-## 新舊入口對照
+## 退回舊入口
 
-舊入口是 agent-config 裡 skill 附帶的 `remote-access`、`device-access` CLI。兩邊起的都是同一支官方 `cua-driver`，差在怎麼叫到它。
-2026-12-19 判定（[dotfiles #494](https://github.com/henry5720/dotfiles/issues/494)）：Windows 本機的舊入口已經有替代，標 Deprecated（當時的替代是 `cua:up`，[dotfiles #500](https://github.com/henry5720/dotfiles/issues/500) 移除後，替代改成官方 `cua-driver serve`）；從 Linux 的舊入口原本因為 `call` 還沒有替代而保留，[dotfiles #497](https://github.com/henry5720/dotfiles/issues/497) 加了 `cua:remote call` 之後也標 Deprecated。
-Deprecated 只是在 `--help`、skill 和文件上標字，行為沒改、仍然能用；正式移除另開 ticket。
+agent-config 原本附帶的 `remote-access`、`device-access` CLI 也能叫 Cua Driver，已經移除（[agent-config #202](https://github.com/henry5720/agent-config/issues/202)、[#210](https://github.com/henry5720/agent-config/issues/210)）。現在只有兩條路：Windows 桌面用官方 `cua-driver`，Linux 用 `mise -C $HOME run cua:remote`。
 
-| 在哪裡 | 動作 | 新入口（先用） | 舊入口 | 舊入口狀態 |
-|---|---|---|---|---|
-| 任何一台 | 找有哪些操作 | `mise -C $HOME tasks ls --global --json` | `device-access devices`（離線名錄，不只 CUA） | 保留 |
-| Windows 桌面 | 起 | 官方 `cua-driver serve`（前景） | `device-access up cua --local`（`remote-access` 同名） | Deprecated |
-| Windows 桌面 | 查、停、用 | 官方 `cua-driver status`、`stop --expected-pid <PID>`、`call` | `device-access ps\|down\|call cua --local` | Deprecated |
-| Linux | 起、查、停 | `mise -C $HOME run cua:remote <host> up\|ps\|down` | `remote-access up\|ps\|down cua <host>` | Deprecated |
-| Linux | `call`（視窗清單、點擊、截圖） | `mise -C $HOME run cua:remote <host> call <tool> '<json>' [--screenshot <檔>]` | `remote-access call cua <host> <tool> '<json>' [--screenshot <檔>]`（`device-access` 同名） | Deprecated |
+真的要拿回舊入口，照順序：
 
-能力和限制的差別：
+1. agent-config：先 revert #210 的合併 commit（拿回兩支 CLI），再 `git revert af11423`（[#208](https://github.com/henry5720/agent-config/issues/208) 刪 CUA 分支的那顆），`skillshare sync`。
+2. dotfiles：revert #210 那張 PR 的合併 commit（拿回 symlink 和 Windows 的原生入口），`chezmoi apply`。
+3. 私人 `services.yaml` 放回 `cua` 這筆：`cua: {mode: herdr}`；要在原生 Windows 用 `--local` 的再加 `local_windows: true`。
 
-| 項目 | 新入口 | 舊入口 |
-|---|---|---|
-| 要什麼才能用 | chezmoi 部署的 mise 任務；遠端那台的 herdr | agent-config 的 skill；私人 `services.yaml` 裡的 `cua`（本機還要 `cua.local_windows: true`）；遠端那台的 herdr |
-| 遠端那台的 herdr workspace | `up` 開 `cua` 前景跑 Driver，`down` 關；`ps`、`call` 用臨時 workspace，跑完就關 | `remote-access-cua` 一直開著，`down` 才關 |
-| 查狀態 | 官方 `status`：在不在跑、PID | 只跑 `health_report` 的 3 項，印分類 |
-| 停 | 關 `cua` workspace，只收自己起的；別人起的 Driver 不碰 | 只停自己紀錄裡的那個 |
-| 截圖回到 Linux | `call --screenshot <檔>`，任務幫你 `scp` 回來並刪掉那台的檔 | `call --screenshot <檔>` 直接存到 Linux |
-| 從原生 Windows 的 launcher 起 | 不經 launcher，前景跑官方 `serve` | `up cua --local` 經 launcher 起，launcher 結束時可能把 Driver 一起清掉（[dotfiles #486](https://github.com/henry5720/dotfiles/issues/486)，CI 重現） |
-
-兩條入口不要混著停：新入口 `down` 只關 `cua` workspace，舊入口 `down` 只停自己紀錄裡的，彼此起的都不會停。換入口前，先用起它的那條入口停掉。
-
-實際使用結果：desktop 本機和 Linux → desktop 都實測過（見[實測紀錄](../research/cua-driver-windows.md)）；laptop 照擁有人的決定採用 desktop 的結果，只做過只讀的 `ps`。
-
-### 退回舊入口
-
-舊指令都還在、行為沒變，直接用就好（要那台已部署 agent-config 的 skill 和私人 `services.yaml`）。要讓人和 agent 回到舊入口優先：
-
-| repo | 改了哪裡 | 怎麼退 |
-|---|---|---|
-| dotfiles | `home/dot_config/mise/conf.d/tasks.toml` 的〈2. cua〉段（[#493](https://github.com/henry5720/dotfiles/issues/493)、[#500](https://github.com/henry5720/dotfiles/issues/500)）；這份文件（#491～#494） | 刪掉那段任務再 `chezmoi apply`；已經起的 Driver 不受影響 |
-| agent-config | `skills/windows-sop/cua.md`、`skills/windows-sop/SKILL.md`、`skills/device-access/SKILL.md`（[agent-config #199](https://github.com/henry5720/agent-config/issues/199)）；`skills/remote-access/SKILL.md`、`docs/skills/device-access.md`、`docs/skills/script-inventory.md` 和兩支 CLI 的 `--help` 文字（#494） | `git revert` 這兩張 ticket 的 commit（SHA 在各 issue 的關單留言），再 `skillshare sync` |
+舊入口有兩個已知問題：從原生 Windows 的 launcher 起的 Driver，launcher 結束時可能一起被清掉（[dotfiles #486](https://github.com/henry5720/dotfiles/issues/486)）；新舊兩邊的 `down` 都只停自己起的，換入口前先用起它的那條停掉。
 
 ## 登入自啟
 

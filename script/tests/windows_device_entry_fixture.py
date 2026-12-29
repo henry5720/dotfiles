@@ -90,9 +90,7 @@ def main():
     assert not Path(system_config).exists(), "Refuse to inspect host system OpenCode config"
     assert "PYTHONUTF8" not in env and "PYTHONIOENCODING" not in env
     source = Path(env["APPDATA"]) / "skillshare"
-    # 新入口 windows-mcp-hosts 在 windows-sop；舊兩個入口（Deprecated）只驗還在、能跑。
-    for skill in ("remote-access", "device-access", "windows-sop"):
-        shutil.copytree(args.source / "skills" / skill, source / "skills" / skill)
+    shutil.copytree(args.source / "skills/windows-sop", source / "skills/windows-sop")
     config_dir = root / "opencode config 空白"
     config_dir.mkdir()
     env["OPENCODE_CONFIG_DIR"] = str(config_dir)
@@ -190,8 +188,6 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
             (config_dir / "opencode.json").write_bytes(raw_config)
         assert not Path(env["NATIVE_MCP_LOG"]).exists(), "Bridge unexpectedly launched backend"
         entry = portable["command"]
-        # installer 預設三個入口；舊兩個 Deprecated 但仍要安裝、能跑，直到另一張票移除。
-        entries = ",".join(["device-access", "remote-access", entry])
         # 最小 offline probe：同一個已存在 UV 路徑，只測 batch 讀取，不啟 UV、不改 codepage。
         assert args.uv.is_file()
         cmd = str(Path(env["SYSTEMROOT"]) / "System32/cmd.exe")
@@ -218,18 +214,18 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
         print("GREEN=PRODUCTION_TEMPLATE_ASCII_WINPS51_PARSED; resolver not executed", flush=True)
         run([powershell, "-NoProfile", "-NonInteractive", "-File",
              str(args.dotfiles / "script/tests/compile-windows-device-entry.ps1"), "-Uv", str(args.uv),
-             "-SourceRoot", str(source), "-Destination", str(bin_dir), "-Entries", entries], env, cwd)
+             "-SourceRoot", str(source), "-Destination", str(bin_dir)], env, cwd)
         installer_args = [powershell, '-NoProfile', '-NonInteractive', '-File',
                           str(args.dotfiles / 'script/tests/compile-windows-device-entry.ps1'),
-                          '-Uv', str(args.uv), '-SourceRoot', str(source), '-Destination', str(bin_dir), '-Entries', entries]
+                          '-Uv', str(args.uv), '-SourceRoot', str(source), '-Destination', str(bin_dir)]
         checks_args = [powershell, '-NoProfile', '-NonInteractive', '-File',
                        str(args.dotfiles / 'script/tests/windows-device-installer-checks.ps1'),
-                       '-Uv', str(args.uv), '-SourceRoot', str(source), '-Entries', entries]
+                       '-Uv', str(args.uv), '-SourceRoot', str(source)]
         run(checks_args, env, cwd)
         run([powershell,'-NoProfile','-NonInteractive','-File',
              str(args.dotfiles / 'script/tests/windows-unicode-compiler-checks.ps1'),
              '-Uv',str(args.uv),'-SourceRoot',str(source)],env,cwd,timeout=80)
-        requirements = source / 'skills/remote-access/scripts/requirements-mcp.txt'
+        requirements = source / 'skills/windows-sop/scripts/requirements-mcp.txt'
         original_requirements = requirements.read_bytes()
         try:
             crashed = run([*checks_args, '-CrashPublish'], env, cwd, check=False)
@@ -261,16 +257,11 @@ runpy.run_path(os.environ["NATIVE_MCP_SERVER"],run_name="__main__")
                      {**env, "UV_CACHE_DIR": str(root / "direct uv cold cache")}, cwd, creationflags=0x08000000)
         assert direct["stdout"], "Direct UV source help must produce output"
         # 先量冷啟動CLI，不讓MCP client的request timeout掩蓋stdio／依賴／argv問題。
-        expected_entries = ["remote-access", "device-access", entry]
-        for name in expected_entries:
-            exe = bin_dir / (name + ".exe")
-            assert exe.is_file(), "Required compatibility launcher missing: " + name
-            check_real_cli(run, exe, services_file, env, cwd)
-            check_launcher(JOB, run, exe, source, env, cwd)
+        check_real_cli(run, launcher, services_file, env, cwd)
+        check_launcher(JOB, run, launcher, source, env, cwd)
         result = probe(JOB, run, args.opencode, env, cwd, root, "raw-native-exe")
         if result["exit"] or not is_connected(result["stdout"]):
             raise RuntimeError("Native exe did not complete MCP connection; no deployment")
-        # 舊入口的 mcp 子指令已刪；MCP 只走 windows-mcp-hosts。
         check_gateway_bytes(JOB, bin_dir / (entry + '.exe'), env, cwd)
         methods = [json.loads(line)["method"] for line in Path(env["NATIVE_MCP_WIRE"]).read_text().splitlines()]
         assert "initialize" in methods and "tools/list" in methods, methods

@@ -2,7 +2,7 @@
 
 一台機器上有個服務在聽某個 port，要讓別人、agent 或自己的另一台裝置連進來。
 控制端的私人服務配置由 dotfiles 加密部署，見 [部署私人配置](configuration.md)。工具與公開範例留在 agent-config，兩份配置不合併。
-控制端更新後找不到 command 或要啟用本機 MCP 時，見 [device-access 原生入口與遷移](native-entry.md)。
+控制端更新後找不到 command 或要啟用本機 MCP 時，見 [Windows 的原生入口 windows-mcp-hosts](native-entry.md)。
 
 這份只講**連線**；每個服務自己的事（port、驗證、人看什麼、agent 接什麼、用完收什麼）寫在服務卡：
 
@@ -114,12 +114,28 @@ ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:1080 <host>                     
 ```
 
 怎麼確認通了：ssh 停住不動、沒有印錯誤；在要連的那一端 `curl -sI http://127.0.0.1:<port>` 有回應。
-各服務用哪個 port 見 `remote-access` skill 的[本機 port 總表](https://github.com/henry5720/agent-config/blob/main/skills/remote-access/SKILL.md#本機-port-總表)，挑轉發的 port 照那張，不另外挑。
+各服務用哪個 port 見[本機 port 總表](#本機-port-總表)，挑轉發的 port 照那張，不另外挑。
 
 `LocalForward` 左邊在**執行 ssh 的那台**開 port，右邊的 `localhost` 在**那台**上解析。
 連線中要臨時加 port：換行後按 `~C`，輸入 `-L 5173:localhost:5173`。
 
 完整參數見 [ssh(1)](https://man.openbsd.org/ssh)（旗標、`~C` 這類跳脫鍵）、[ssh_config(5)](https://man.openbsd.org/ssh_config)（`-o` 能接的選項）。
+
+### 本機 port 總表
+
+人和 agent 挑轉發的本機 port 都照這張；要新的 port 先加進來。
+
+| port | 服務 | 開到 tailnet 外 |
+|---|---|---|
+| 9222 | Chrome 的 CDP：這台的 headless，或轉來的某一台；chrome-devtools MCP 寫死連它，見[瀏覽器](browser.md) | 不行，沒有驗證 |
+| 9377 | `playwright-cli show` 的畫面，見[瀏覽器](browser.md) | 不行，沒有驗證 |
+| 9555 | Playwright 插件的 relay，見[瀏覽器](browser.md) | 只經 `playwright-extension-attach --tunnel` |
+| 1080 | 反向 SOCKS，借你的網路，見[瀏覽器](browser.md) | 不行，沒有驗證 |
+| 7681 | [ttyd-serve](ttyd-serve.md) | 可以，帶隨機密碼 |
+| 18000–18099 | 同時接好幾台時每台一個：獨立 profile 的 Chrome（自己挑沒被佔的）、`windows-mcp-hosts` 的 ssh-forward 模式（`local_port: auto` 自動挑，`ps` 列得出來） | 照服務 |
+
+**port 被佔就先找出是誰，不要默默換一個**：換了會接到錯的服務，或跟寫死 port 的 MCP 設定對不上。18000–18099 例外，挑下一個沒被佔的。
+WSL mirrored networking 下 WSL 跟 Windows 共用 port，`local_port` 要跟服務自己的 port 錯開。
 
 ### ssh 轉發連不上
 
@@ -212,8 +228,8 @@ getent hosts "$magic_dns_name"
 | server | 誰擋陌生人 | 能開到公網嗎 |
 |---|---|---|
 | dev server | app 自己的登入 | 可以，對方看到的就是你的網站 |
-| ttyd | **它自己沒有密碼**，`ttyd-serve` 每次產一組 | 可以，`ttyd-serve` 起、`remote-access funnel` 開，見 [ttyd-serve](ttyd-serve.md) |
-| Windows-MCP | Bearer key，固定一把，`remote-access key rotate` 才換 | 可以，見 [windows-mcp](windows-mcp.md) |
+| ttyd | **它自己沒有密碼**，`ttyd-serve` 每次產一組 | 可以，`ttyd-serve` 起、`tailscale funnel` 開，見 [ttyd-serve](ttyd-serve.md) |
+| Windows-MCP | Bearer key，固定一把，`windows-mcp-hosts key rotate` 才換 | 可以，見 [windows-mcp](windows-mcp.md) |
 | code-server | 自己的固定密碼 | **不要**：它能開 terminal，等於整台機器，只靠一組固定密碼 |
 | 瀏覽器（CDP 9222、`show` 9377） | **沒有** | **不要**：拿到網址等於拿到那支 Chrome 的所有登入；CDP 還會擋外來的 `Host`。只走 ssh，見[瀏覽器〈能怎麼連〉](browser.md#能怎麼連) |
 | 瀏覽器插件 9555 | connect 網址裡的隨機路徑，加上人在插件畫面按允許 | 可以，只用一次性 tcp tunnel：`playwright-extension-attach --tunnel` 開，connect 網址就是鑰匙，用完就收掉。見[瀏覽器〈tailnet 外〉](browser.md#tailnet-外一次性-tunnel) |
@@ -233,8 +249,7 @@ sudo tailscale funnel --https=10000 <port>     # 不加 --bg，在這台的終�
 （Linux `pgrep -af 'tailscale funnel'` 看得到參數，Windows `Get-Process tailscale` 有行程就當作被佔）。
 
 這份的例子都用 10000，因為 company-ec2 的 443 給 code-server 的
-tailnet serve 用了（`ttyd-serve` 印的那行也用 10000）。agent 照 `remote-access` skill 開時預設 8443：
-443 常被 serve 佔，8443 又剛好跟這份手動開的 10000 錯開，同一台可以同時開。
+tailnet serve 用了（`ttyd-serve` 印的那行也用 10000）。
 
 開不起來時查這三項（[Tailscale Funnel 官方文件](https://tailscale.com/docs/features/tailscale-funnel)）：
 
@@ -268,7 +283,7 @@ chezmoi 管的機器在工具選單勾 `cloudflared` 就會裝（見 [工具一�
 
 ### shell：`ttyd-serve`
 
-`ttyd-serve` 起一個帶隨機密碼的網頁 shell，再用 `remote-access funnel` 開到 Funnel，見 [ttyd-serve](ttyd-serve.md)。
+`ttyd-serve` 起一個帶隨機密碼的網頁 shell，再用 `tailscale funnel` 開到 Funnel，見 [ttyd-serve](ttyd-serve.md)。
 
 ### dev server：兩行，不用 script
 
