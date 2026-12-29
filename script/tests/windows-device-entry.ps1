@@ -47,7 +47,7 @@ $cm = Get-Tool 'chezmoi-2.74.0' 'https://github.com/twpayne/chezmoi/releases/dow
 & $uv python install --no-registry 3.12.12
 if ($LASTEXITCODE -ne 0) { throw 'Isolated Python install failed' }
 $env:UV_PYTHON_DOWNLOADS = 'never'
-$req = Join-Path $Source 'skills\remote-access\scripts\requirements-mcp.txt'
+$req = Join-Path $Source 'skills\windows-sop\scripts\requirements-mcp.txt'
 if (-not (Test-Path -LiteralPath $req)) { throw 'Candidate has no source requirements; do not use the old base SHA' }
 $gitExe = @(Get-Command git.exe -CommandType Application -ErrorAction Stop)[0].Source
 if ($LifecycleRegressionOnly -or (-not $CompilerMatrixOnly -and -not $JobLimitPrototypeOnly -and -not $UnicodeCompilerProbeOnly)) {

@@ -23,7 +23,7 @@ foreach($case in @('candidate','signaled','timeout','waitfailed')) {
     if(($code.Split(@($before),[StringSplitOptions]::None)).Count -ne 2){throw 'Prequery insertion not unique'}
     $prepare='                using(var prepare=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepare")) using(var prepared=System.Threading.EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LIFECYCLE_BARRIER")+"prepared")) { prepare.Set(); if(!prepared.WaitOne(10000)) throw new TimeoutException("regression prepare"); }'
     $compileCode=$code
-    if ((Get-DeviceEntryTextHash $current) -cne '972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d') {throw 'Candidate fixed hash drift'}
+    if ((Get-DeviceEntryTextHash $current) -cne '018722ff7f10fc30dfbdfee559465b4c1a46c40e6b023457946809dbedcab015') {throw 'Candidate fixed hash drift'}
     $code=$current
     $compileCode=$current
     if($case -ne 'candidate') {
@@ -36,7 +36,7 @@ foreach($case in @('candidate','signaled','timeout','waitfailed')) {
     $dir=Join-Path $Root ('lifecycle-'+$case)
     New-Item -ItemType Directory -Path $dir|Out-Null
     if($case -in @('timeout','waitfailed')) {
-        Copy-Item -LiteralPath (Join-Path $Root 'lifecycle-signaled\remote-access.exe') -Destination (Join-Path $dir 'remote-access.exe')
-    } else { Invoke-DeviceEntryCompiler (Join-Path $dir 'remote-access.exe') }
+        Copy-Item -LiteralPath (Join-Path $Root 'lifecycle-signaled\windows-mcp-hosts.exe') -Destination (Join-Path $dir 'windows-mcp-hosts.exe')
+    } else { Invoke-DeviceEntryCompiler (Join-Path $dir 'windows-mcp-hosts.exe') }
     @{case=$case; source_sha256=(Get-DeviceEntryTextHash $code); inserted_point_count=1}|ConvertTo-Json -Compress
 }

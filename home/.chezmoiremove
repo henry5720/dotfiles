@@ -41,7 +41,7 @@
 .local/bin/imagegen-fallback
 # personal-chrome-attach 改名 playwright-extension-attach(#380),舊 symlink 留著會是兩個名字指同一支。
 .local/bin/personal-chrome-attach
-# 舊名的網頁 shell 指令改名 ttyd-serve,只起 ttyd,分享改打 remote-access funnel(#381)。
+# 舊名的網頁 shell 指令改名 ttyd-serve,只起 ttyd,分享另外打 tailscale funnel(#381)。
 .local/bin/share-shell
 # ai-profile 的四個入口拿掉(#512):改用 codex --profile 與 opencode 的 /models、/preset。
 # 指令、symlink 和 opencode 的 personal route 整個目錄(裡面還有指回 global 的 symlink)一起清。
@@ -51,3 +51,7 @@
 .local/bin/opencode-work
 .local/bin/opencode-personal
 .config/opencode/routes/personal
+# device-access、remote-access 兩支自製 CLI 移除(agent-config#210),改用官方指令與 windows-mcp-hosts;
+# agent-config 刪掉 skill 後,留著只會是斷掉的連結。Windows 的 .exe 由 zy-device-entry.ps1 清。
+.local/bin/remote-access
+.local/bin/device-access

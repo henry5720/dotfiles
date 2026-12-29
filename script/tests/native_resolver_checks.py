@@ -46,7 +46,7 @@ def check_resolver(run, mise, uv, powershell, script, dotfiles, env, root, cwd, 
     owner = json.loads((bin_dir / 'device-entry-owned.json').read_text(encoding='utf-8'))
     assert Path(owner['source']).resolve() == source.resolve(), owner
     assert Path(owner['uv']).resolve() == Path(resolved).resolve(), owner
-    assert set(owner['entries']) == {'remote-access','device-access','windows-mcp-hosts'}, owner
+    assert owner['entries'] == ['windows-mcp-hosts'], owner
     before = snapshot()
     print('GREEN=RENDERED_HOOK_REAL_MISE_RESOLVER; fixture read-only PATH reader; NOT desktop registry', flush=True)
     metadata.write_text(str(mise.parent), encoding='utf-8')
@@ -60,7 +60,7 @@ def check_resolver(run, mise, uv, powershell, script, dotfiles, env, root, cwd, 
     assert snapshot() == before
     clear()
     metadata.write_text(os.pathsep.join([str(mise.parent), str(bin_dir)]), encoding='utf-8')
-    requirements = source / 'skills/remote-access/scripts/requirements-mcp.txt'
+    requirements = source / 'skills/windows-sop/scripts/requirements-mcp.txt'
     hold = requirements.with_suffix('.hold')
     requirements.rename(hold)
     try:

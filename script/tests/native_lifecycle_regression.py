@@ -45,7 +45,7 @@ if sys.argv[1]=='helper':
 def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     fixed=(dotfiles/'home/.chezmoitemplates/windows-device-launcher.cs').read_text(encoding='utf-8')
     import hashlib
-    assert hashlib.sha256(fixed.encode()).hexdigest()=='972f7bf8bc3f2edefca9d7ec3a7300c23880bec2362fee3c1f9ccade543c284d'
+    assert hashlib.sha256(fixed.encode()).hexdigest()=='018722ff7f10fc30dfbdfee559465b4c1a46c40e6b023457946809dbedcab015'
     (root/'lifecycle-branch-instrumented.cs').write_text(branch_copy(fixed),encoding='utf-8')
     run([powershell,'-NoProfile','-NonInteractive','-File',str(dotfiles/'script/tests/compile-lifecycle-regression.ps1'),
          '-Dotfiles',str(dotfiles),'-Root',str(root),'-Git',str(git)],env,cwd)
@@ -54,7 +54,7 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
     k.SetEvent.argtypes=[w.HANDLE];k.SetEvent.restype=w.BOOL
     k.TerminateProcess.argtypes=[w.HANDLE,w.UINT];k.TerminateProcess.restype=w.BOOL
     k.IsProcessInJob.argtypes=[w.HANDLE,w.HANDLE,ctypes.POINTER(w.BOOL)];k.IsProcessInJob.restype=w.BOOL
-    entry=source/'skills/remote-access/scripts/remote-access'
+    entry=source/'skills/windows-sop/scripts/windows-mcp-hosts'
     original=entry.read_bytes()
     helper=root/'late-helper.py';helper.write_text(HELPER,encoding='utf-8')
     control=job.popen([os.sys.executable,'-c','import time; time.sleep(120)'],env=env,cwd=cwd)
@@ -64,12 +64,12 @@ def regression(job, run, powershell, dotfiles, root, source, uv, git, env, cwd):
         # 舊版127/late=false保留於run49915862958；不再以必須洩漏卡住candidate。
         for case in ('candidate','signaled','timeout','waitfailed'):
             directory=root/('lifecycle-'+case)
-            (directory/'remote-access.json').write_text(json.dumps({'version':1,'uv':str(uv),'source':str(source),'entry':'remote-access'}),encoding='utf-8')
+            (directory/'windows-mcp-hosts.json').write_text(json.dumps({'version':1,'uv':str(uv),'source':str(source),'entry':'windows-mcp-hosts'}),encoding='utf-8')
             token='Local\\late-descendant-'+uuid.uuid4().hex
             events={s:k.CreateEventW(None,True,False,token+s) for s in ('ready','prepare','prepared','snapshot','resume','done','stop')}
             assert all(events.values())
             ids=root/(case+'-late.json')
-            proc=job.popen([str(directory/'remote-access.exe')],env={**env,'LIFECYCLE_BARRIER':token,'LIFECYCLE_IDS':str(ids),'LIFECYCLE_BRANCH':case},cwd=cwd,
+            proc=job.popen([str(directory/'windows-mcp-hosts.exe')],env={**env,'LIFECYCLE_BARRIER':token,'LIFECYCLE_IDS':str(ids),'LIFECYCLE_BRANCH':case},cwd=cwd,
                            creationflags=0x08000000,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             owned=[]
             try:
