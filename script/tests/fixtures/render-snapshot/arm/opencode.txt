@@ -57,7 +57,7 @@ opencode node
 
 
 ## 套件清單
-apt/pkg: git curl libatomic1 python3
+apt/pkg: git curl libatomic1
 brew: 
 brew cask: 
 winget: 
@@ -307,7 +307,7 @@ skip_fail() {  # skip_fail <工具或步驟> <之後怎麼補>
 }
 
 base="" tools=""
-for pkg in git curl libatomic1 python3; do
+for pkg in git curl libatomic1; do
   dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' && continue
   case " git curl " in
     *" $pkg "*) base="$base $pkg" ;;

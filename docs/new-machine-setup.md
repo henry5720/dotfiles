@@ -104,10 +104,10 @@ Windows 跟它裡面的 WSL 是兩台機器，各自 clone、各自 `chezmoi ini
    home repo 的位置照問：放在 `D:\code` 就填 `D:\code`（`/` 也行），在 `%USERPROFILE%\code` 就直接 Enter。
    要跳 UAC 的（pwsh 7、tailscale）會跳出來要你按「是」。
    部署了什麼、裝完怎麼用，見[Windows 主機](how-to/windows.md)；之後要加減工具打 `tools`。
-6. 開一次 Windows Terminal 再關掉，再跑一次 `chezmoi apply`：pwsh 7 是上一步才裝的，Terminal 開過才會
-   產生它的設定檔；上一步的 apply 找不到就只設字型，這次才把預設分頁改成 pwsh 7。
-   沒做這步，新分頁會是 `powershell`（5.1）—— 它也讀同一份 profile、一樣有 starship，看提示列分不出來，
-   看分頁標題（「PowerShell」是 7，「Windows PowerShell」是 5.1）。
+6. 若這次才安裝 pwsh 7，且 Windows Terminal 還沒有它的 Core profile，開一次 Terminal 再關掉，之後再跑
+   `chezmoi apply`；找不到 Core 候選時只修字型，找到後依 [Terminal 選擇規則](how-to/windows.md#部署什麼) 選 default。
+   已指向有效 Core profile 的 default 會保留；候選不明確時也可能保留原 default，不保證新分頁是版本 7 或 5.1。
+   在實際開啟的 shell 執行 `$PSVersionTable.PSVersion` 確認版本；分頁標題可以自訂，提示列也可能一樣，不能拿來判定版本。
 7. 這台本來有手寫的 `$PROFILE`（例如 henry-desktop 用 oh-my-posh 那份）就清掉，不然會蓋掉 starship：見[從舊的手寫 profile 遷移](how-to/windows.md#從舊的手寫-profile-遷移)。
    以前照 Runbook 用 winget 裝的 starship、fastfetch、zoxide 可以 `winget uninstall` 掉，改由 mise 管
    （留著也行：profile 先找 mise 那份）。
@@ -174,7 +174,7 @@ gh ssh-key add $HOME\.ssh\henry5720.pub --title "<這台的名字>"
 - `gh ssh-key add` 回 `HTTP 404` 或說缺 `admin:public_key`：登入時沒拿這個 scope，跑 `gh auth refresh -h github.com -s admin:public_key` 補上再重跑。
 - `ssh -T git@github.com` 回 `successfully authenticated` 就對了。
 - 要讓這台 ssh 進別台：把 `~/.ssh/henry5720.pub` 那一行加進 repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml)，commit、push。
-  Linux、WSL 勾了 openssh-server 的、原生 Termux，下次 `chezmoi apply` 就認得它，見[authorized_keys 由公鑰清單決定](how-to/remote-access/sshd.md#authorized_keys-由公鑰清單決定)。
+  有 age key 的 Linux、WSL（勾了 openssh-server）、原生 Termux，下次 `chezmoi apply` 就認得它；init 時 age key 留空的機器不管 authorized_keys，要手動放，見[authorized_keys 由公鑰清單決定](how-to/remote-access/sshd.md#authorized_keys-由公鑰清單決定)。
   其他照[公鑰放哪、權限](how-to/remote-access/sshd.md#公鑰放哪權限)手動放；Windows 的管理員帳號不在 `~/.ssh`。
 - 公鑰清單只放本人裝置的 key；GitHub 帳號的 key 只管 push，不決定誰能登入。公司或客戶發的 key 不加到 GitHub、不進清單，放到要用它的那台，由 ssh config 指定給要用它的主機。
 
@@ -295,8 +295,7 @@ claude auth status
 ```
 
 只有顯示尚未登入時才執行 `claude auth login`，並由人類完成 OAuth。Claude OAuth 登入
-狀態不能搬到另一台機器，也不能放進 repo。個人入口要另外登入並填妥 personal model，見
-[AI profile routing](tools/ai-profile.md)，未完成前不要視為可用。
+狀態不能搬到另一台機器，也不能放進 repo。
 
 ### 4.4 驗證 OpenCode 與 Claude Code ACP
 

@@ -39,11 +39,12 @@ WINDOWS_TARGETS = {
     "AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
     # mise 的清單:Windows 一定有 zoxide(PowerShell profile 的 z),所以每台都有
     ".config/mise/conf.d/dotfiles.toml",
+    # 個人全域 mise Tasks(#490):Windows 讀 run_windows,由 cmd 跑
+    ".config/mise/conf.d/tasks.toml",
     # PowerShell 版的 tools
     ".local/bin/tools.ps1",
 }
-# 勾了 opencode 才部署的設定(#318)。routes/personal 不放:它給 opencode-personal(ai-profile,Linux 的指令)用,
-# 裡面還有 symlink(Windows 沒開 Developer Mode 建不了)
+# 勾了 opencode 才部署的設定(#318)
 OPENCODE_TARGETS = {".config/opencode/opencode.json", ".config/opencode/oh-my-opencode-slim.json"}
 # 勾了 pi 才部署的設定:即時探索 provider 的 extension 與預設模型(settings.json,modify-template)
 PI_TARGETS = {".pi/agent/models.json", ".pi/agent/settings.json", ".pi/agent/extensions/codex-lb.ts"}
@@ -60,6 +61,7 @@ WINDOWS_SCRIPTS = {
     # agent-config(#321):官方 install.ps1 裝 skillshare、init;config 釘的兩段變了就 sync
     ".chezmoiscripts/install-agent-config.ps1",
     ".chezmoiscripts/sync-skillshare.ps1",
+    ".chezmoiscripts/zy-device-entry.ps1",
     # wakatime(#324):wakatime-cli 放官方位置,有勾的 agent 裝 plugin
     ".chezmoiscripts/install-wakatime.ps1",
     # herdr(#416):登入時以一般權限起 herdr server;沒勾時渲染成空的,但仍是 managed
@@ -72,7 +74,7 @@ WINDOWS_SCRIPTS = {
     # 略過彙整的「這次裝失敗」(#422,ADR 0006):run_after_,每台都有
     ".chezmoiscripts/zz-install-failed-summary.ps1",
 }
-# 勾了 codex 才部署的設定(#320)。personal.config.toml、codex-gcp.config.toml 不放:給 ai-profile(只有 Linux)用
+# 勾了 codex 才部署的設定(#320)。personal.config.toml、codex-gcp.config.toml 不放:給 codex --profile 用,只有 Linux
 CODEX_TARGETS = {".codex/config.toml"}
 # Codex 自己寫過的 config.toml:codex 加的頂層 key(notify)、信任專案、TUI 計數器、hook,skillshare 寫的 MCP,
 # 使用者在 developer_instructions 自己加的字(多行字串裡有像 table 的一行)
@@ -91,7 +93,7 @@ CODEX_EXISTING = (
 # skillshare 在 Windows 讀 %AppData%\skillshare\config.yaml(#321),勾了 agent-config 才部署
 SKILLSHARE_CONFIG = "AppData/Roaming/skillshare/config.yaml"
 # henry-desktop 上 skillshare 自己存的 config.yaml(LF,勾 claude、codex、opencode、agent-config)。
-# opencode 的 target(skills 關掉)是照 Linux 上 skillshare 存的樣子補的:path 再 enabled,路徑用反斜線
+# opencode 的 target(skills 關掉)是照 Linux 上 skillshare 存的樣子補的:path 再 enabled,路徑用斜線(v0.38.8 起,#520)
 SKILLSHARE_FIXTURE = ROOT / "script/tests/fixtures/windows-skillshare-config.yaml"
 # WakaTime 的 API key(#324),兩個 plugin 都讀 %USERPROFILE%\.wakatime.cfg,勾了 wakatime 才部署
 WAKATIME_CFG = ".wakatime.cfg"
@@ -602,6 +604,7 @@ class WindowsDeployTest(unittest.TestCase):
         "run_onchange_after_install-wakatime.ps1.tmpl": ("install-wakatime", ["wakatime", "claude", "codex"]),
         "run_onchange_after_install-agent-config.ps1.tmpl": ("install-agent-config", ["agent-config"]),
         "run_onchange_after_sync-skillshare.ps1.tmpl": ("sync-skillshare", ["agent-config"]),
+        "run_after_zy-device-entry.ps1.tmpl": ("device-entry", ["agent-config"]),
     }
 
     @staticmethod
@@ -610,7 +613,7 @@ class WindowsDeployTest(unittest.TestCase):
                          for b in re.findall(r"\(T '([A-Za-z0-9+/=]+)'\)", out))
 
     def test_windows_scripts_calling_skip_fail_set_retry_key(self):
-        # skip_fail 要 $retry_key 才知道標記叫什麼:用到它的每支都 include ps1-retry,而且就是上面那六支
+        # skip_fail 要 $retry_key 才知道標記叫什麼：每支都 include ps1-retry，名單也要完整。
         calling = set()
         for path in sorted(SCRIPTS.glob("*.ps1.tmpl")):
             out = self.render(path, sorted(WINDOWS_FULL) + ["code-server", "zsh"])
@@ -941,16 +944,15 @@ class WindowsDeployTest(unittest.TestCase):
                 self.assertNotIn("fixture-secret", models + code)
                 self.assertIn("{{ .codexLbApiKey }}", code)
 
-    def test_pi_settings_pins_four_values_and_keeps_pi_state(self):
-        # pi 自己寫的 lastChangelogVersion 留著;四個值都對時原樣輸出,pi 改過排版也不出 diff
+    def test_pi_settings_pins_only_packages_and_keeps_pi_state(self):
         target = ".pi/agent/settings.json"
-        pinned = {"defaultProvider": "codex-lb", "defaultModel": "gpt-6.1-sol", "defaultThinkingLevel": "medium",
-                  "packages": ["npm:pi-subagents@0.90.0", "npm:cc-safety-net@2.9.0"]}
+        pinned = {"packages": ["npm:pi-subagents@0.90.0", "npm:cc-safety-net@2.9.0"]}
         self.assertEqual(json.loads(self.cat_bytes(target, b"", ["pi"], ROOT)), pinned)
-        drifted = json.dumps({"lastChangelogVersion": "1.7.0", "defaultModel": "gpt-6-luna"}).encode()
-        self.assertEqual(json.loads(self.cat_bytes(target, drifted, ["pi"], ROOT)),
-                         pinned | {"lastChangelogVersion": "1.7.0"})
-        same = json.dumps({"lastChangelogVersion": "1.7.0"} | pinned, indent=4).encode()
+        state = {"lastChangelogVersion": "1.7.0", "defaultProvider": "custom",
+                 "defaultModel": "my-model", "defaultThinkingLevel": "high"}
+        drifted = json.dumps(state | {"packages": []}).encode()
+        self.assertEqual(json.loads(self.cat_bytes(target, drifted, ["pi"], ROOT)), state | pinned)
+        same = json.dumps(state | pinned, indent=4).encode()
         self.assertEqual(self.cat_bytes(target, same, ["pi"], ROOT), same)
 
     def test_windows_opencode_json_ends_with_one_newline(self):
@@ -995,14 +997,21 @@ class WindowsDeployTest(unittest.TestCase):
                 if not want: self.assertEqual(out.strip(), "")
 
     def test_windows_ps1_scripts_drop_pwsh7_module_paths_first(self):
-        # chezmoi 從 pwsh 7 跑時,5.1 繼承 pwsh 7 的 PSModulePath,Get-FileHash、Expand-Archive 載不到(#345,
-        # Windows runner 實測)。每支 .ps1 第一行可執行的程式就要把它們拿掉
+        # 通用入口驗固定宣告，不解析任意 param；首 executable 語意另由專用 AST gate 驗。
+        declaration = [
+            'param([scriptblock]$ReadRegisteredPath = {',
+            "    [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+            '})',
+        ]
         for path in sorted(SCRIPTS.glob("*.ps1.tmpl")):
             with self.subTest(path=path.name):
                 out = self.render(path, sorted(WINDOWS_FULL) + ["code-server", "zsh"])
                 code = [l for l in out.splitlines() if l.strip() and not l.lstrip().startswith("#")]
-                if not code: continue  # 渲染成空的(set-mcp-env 沒帶 key)chezmoi 不跑
-                self.assertIn("$env:PSModulePath", code[0])
+                if not code: continue
+                if path.name == "run_after_zy-device-entry.ps1.tmpl":
+                    self.assertEqual(code[:3], declaration)
+                    code = code[3:]
+                self.assertRegex(code[0], r"^\$env:PSModulePath\s*=")
 
     def test_windows_creates_empty_gitconfig_only_when_missing(self):
         # Windows 部署 ~/.config/git/config 但不部署 .gitconfig(#412):沒有 ~/.gitconfig 時 git config --global

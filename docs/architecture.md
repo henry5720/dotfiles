@@ -4,6 +4,29 @@
 改 repo 的規則（檔名前綴、秘密、驗證方式（含容器 e2e）、issue 流程）看 [`AGENTS.md`](../AGENTS.md)；
 某個決定當時的理由看 [`adr/`](adr/)；`docs/superpowers/`、[`research/`](research/) 是當時的 spec、plan 與研究紀錄，不是現行文件。
 
+## 新工具怎麼整合
+
+人不裝 AI client、不裝 Skillshare 也要能完成同一件事。東西照用途放：
+
+| 東西 | 例子 | 放哪 |
+|---|---|---|
+| 工作環境 | 工具安裝、設定檔 | dotfiles，裝法照 [ADR 0005](adr/0005-install-method-by-tool-kind.md)，不必改由 mise 裝 |
+| 共用任務 | 人和 agent 都會跑的常用組合 | dotfiles 部署的[全域 mise Task](tools/mise.md)，不依賴 Skillshare 或 skill 腳本 |
+| Agent 知識 | 何時用哪個工具、選機、授權、SOP | agent-config 的 skill 與規則，優先沿用工具提供者維護的 skill |
+| 輔助腳本 | 補官方工具缺的那一步 | 誰維護就放誰：skill 流程要呼叫的放 skill 的 `scripts/`（可以是完整 CLI）；共用任務或工作環境要用的放 dotfiles |
+
+做一件事時由上往下挑，第一個夠用的就停：
+
+1. 官方 CLI、SDK、MCP 直接做得到 → 直接用，文件連官方。
+2. 幾個現有工具組合一次就好、每次組合都不同 → 手動組合，不先寫成框架。
+3. 同一串步驟會重複、容易漏步或要配對收尾 → 做成全域 mise Task。
+4. Task 表達不了的檢查或處理 → 寫小腳本，說明官方工具缺哪一步。
+5. 有自己的使用者、版本和測試，兩個 repo 以外也要用 → 才做成獨立工具，先開 issue 討論。
+
+例如連到遠端網站，偶爾用一次就直接做 SSH 轉發。若每次都要啟動網站、等候就緒、轉發、收尾，才考慮做成 Task。
+網站若原本就在跑，本次只收轉發。個別專案的建置與測試仍留在該專案。
+取捨見 [ADR 0008](adr/0008-reuse-official-tools.md)。下方的裝置入口是既有部署，不代表新工具也要加一層 CLI。
+
 ## repo 結構
 
 ```text
@@ -24,7 +47,7 @@ home/                           → 部署到 ~（chezmoi apply）
 ├── dot_config/                 → ~/.config/：nvim、git hooks、zsh、starship、opencode…
 ├── dot_claude/                 → ~/.claude/：設定（選單勾了 claude 才部署）
 ├── dot_codex/                  → ~/.codex/：同上（勾了 codex 才部署）
-├── dot_local/bin/              → ~/.local/bin/：自己的指令（tools、ai-profile、ttyd-serve…）
+├── dot_local/bin/              → ~/.local/bin/：自己的指令（tools、ttyd-serve…）
 ├── dot_local/share/fonts/      → ~/.local/share/fonts/：Termux 字型的 symlink
 └── private_dot_ssh/            → ~/.ssh/（700）：SSH config（Windows 主機也部署）
 script/                         不部署，自己手動跑
@@ -42,12 +65,13 @@ docs/                           文件（見 README 的文件索引）
   [skill](https://github.com/henry5720/agent-config/blob/main/docs/skills/README.md)、[MCP](https://github.com/henry5720/agent-config/blob/main/docs/mcp/README.md)。
 - Windows 主機也用這個 repo，只部署 `home/.chezmoiignore` Windows 段白名單上的檔案、只跑 `.ps1` 腳本，見[Windows 主機](how-to/windows.md)；
   為什麼這樣分見 [Wayfinder: Windows 側交給 chezmoi（PowerShell、WSL、Windows Terminal）](https://github.com/henry5720/dotfiles/issues/167)。
+- `device-access` 與舊 `remote-access`：POSIX 是 agent-config Python entry 的 symlink；Windows 由 agent-config 專屬 PS installer 在 mise/source/sync 後生成 native exe 與 JSON，裝到既有 `%LOCALAPPDATA%\Programs\skillshare`。這些 exe 是 installer 產物，不是 chezmoi binary target，也不把 POSIX symlink 放進 Windows 白名單。固定 C# 只負責 argv、stdio 與自有子樹生命週期，requirements/pins 與 gateway 邏輯仍歸 agent-config；[啟用、所有權與 journal 恢復](how-to/remote-access/native-entry.md)。
 - chezmoi 本身的日常用法照官方 [daily operations](https://www.chezmoi.io/user-guide/daily-operations/)。
 
 ## fork 前要改什麼
 
 - [ ] GitHub 帳號：改 [`home/.chezmoidata/github.yaml`](../home/.chezmoidata/github.yaml) 的 `githubUser`。agent-config 的 remote 讀它
-- [ ] 公鑰清單：[`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml) 是原作者的裝置，換成自己的。勾了 openssh-server 的 Linux、WSL 和原生 Termux，`~/.ssh/authorized_keys` 會被換成這份清單加那台的 `~/.ssh/authorized_keys.local`
+- [ ] 公鑰清單：[`home/.chezmoidata/authorized-keys.yaml`](../home/.chezmoidata/authorized-keys.yaml) 是原作者的裝置。**不用改**：沒有 age key 的機器不管 `~/.ssh/authorized_keys`（#502），沒 fork 直接用也不會被換成作者的公鑰。要在自己的機器上用，放 age key 並把清單換成自己的
 - [ ] 安裝指令 `chezmoi init --apply henry5720` 裡的帳號要自己改：這行在 chezmoi 拉 repo 之前就要打，讀不到上一項的 data 檔
 - [ ] AI provider、model 與 agent 規則（`home/dot_codex/`、`home/dot_config/opencode/`、`home/private_dot_pi/`、agent-config）
 - [ ] ssh config 的 Host 段：加密的 Host 檔 `home/.ssh-hosts.age` 是原作者的，刪掉，或用自己的 age key 產一份新的。`chezmoi init` 時 age key 留空，ssh config 就只有通用設定
@@ -99,7 +123,6 @@ agent-config/extras/agents-md/AGENTS.md   ← 真的檔案,只有這份要改
    ├── ~/.claude/CLAUDE.md                          (claude)
    ├── ~/.codex/AGENTS.md                           (codex)
    ├── ~/.config/opencode/AGENTS.md                 (opencode)
-   ├── ~/.config/opencode/routes/personal/AGENTS.md (opencode)
    └── ~/.pi/agent/AGENTS.md                        (pi)
 agent-config/extras/agent-commit/instructions.md
    └── ~/.config/agent-commit/instructions.md

@@ -21,14 +21,8 @@ name: Windows
 
 on:
   pull_request:
-    paths:
-      - 'home/**'
-      - '.github/workflows/windows.yml'
   push:
     branches: [main]
-    paths:
-      - 'home/**'
-      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 # 同一個 PR 又 push 時取消還在跑的舊一輪,只跑最新的(公開 repo 的標準 runner 不計費,這是為了省時間)
@@ -40,8 +34,46 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          patterns=(
+            'home/**'
+            '.github/workflows/windows.yml'
+            'script/tests/test_terminal_profiles.py'
+            'script/tests/test_windows.py'
+            'script/tests/windows_module_guard_runtime.py'
+            'script/tests/ps1_module_guard.ps1'
+          )
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo run=true >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          shopt -s globstar extglob
+          run=false
+          while IFS= read -r f; do
+            for p in "${patterns[@]}"; do
+              # shellcheck disable=SC2053
+              [[ $f == $p ]] && { run=true; break 2; }
+            done
+          done < <(git diff --name-only "$BASE" "$HEAD")
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   init-apply:
-    name: init --apply (${{ matrix.use }})
+    name: Windows init --apply (${{ matrix.use }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     strategy:
@@ -56,11 +88,21 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       USE_PROMPT: 用途：按一個字母（full 完整／minimal 精簡：只要 shell 體驗／custom 自訂）
       TOOLS_PROMPT: 選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）
+      # 正式公開 default source；只比對安裝結果，不改clone來源。main漂移必須明報。
+      EXPECTED_CONSUMER_SHA: 8a5c0bd425ddee60beb97e9993cc7fa92ea55c84
+      EXPECTED_CONSUMER_TREE: dbc263e02fca3247636b2dbf9cf84f55f1901ff2
     steps:
       # persist-credentials: false:source 整個複製到家目錄,不要把 token 帶進 .git/config
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+
+      - name: PowerShell CI gate 專用測試（缺 runtime 必須失敗）
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:POWERSHELL_TEST_EXE = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          python script/tests/windows_ci_gate_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # 1. 放好 source:跟 macos.yml 同一招,chezmoi init 看到 source 已經在就不 clone,測的是這個 PR 的內容
       - name: 放好 source
@@ -76,6 +118,16 @@ jobs:
           winget install --id twpayne.chezmoi --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE -ne 0) { exit 1 }
           "$env:LOCALAPPDATA\Microsoft\WinGet\Links" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: PowerShell module guard 真 AST（缺 runtime 必須失敗）
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:POWERSHELL_TEST_EXE = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          python script/tests/windows_module_guard_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Terminal Core selector 的隔離 fixture
+        run: python -X utf8 -m unittest script/tests/test_terminal_profiles.py -v
 
       # 3. runner 預裝的 Chrome 是企業版 MSI(winget id Google.Chrome),選裝工具表的 headless-chrome 是官網版的
       #    Google.Chrome.EXE。不移掉,測的是公司派發的機器:packages.yaml 的 wingetAlsoInstalledAs 讓它算已安裝、跳過,
@@ -123,6 +175,12 @@ jobs:
           $bad = Select-String -Path "$env:RUNNER_TEMP\init.log" -Encoding utf8 -Pattern 'FullyQualifiedErrorId', '這次裝失敗', '沒裝好', '找不到 winget', '找不到 mise'
           if ($bad) { '腳本有錯:'; $bad; exit 1 }
 
+      - name: 記錄正式 consumer 身分
+        if: matrix.use == 'full'
+        run: |
+          & "$env:GITHUB_WORKSPACE\script\tests\windows-ci-source-metadata.ps1" -Output "$env:RUNNER_TEMP\consumer-metadata.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # 5. 完整勾了 Windows 裝不了的,要在略過彙整裡看到(run_onchange_after_zz-env-skipped.ps1);
       #    該略過哪些照這台渲染 tools-skipped,不寫死
       - name: 裝不了的有略過
@@ -142,15 +200,17 @@ jobs:
           }
 
       # 6. 實機清單第 1 項:檔案全部跟 source 一致,也沒有還沒跑過的腳本(run_onchange_ 失敗或沒跑會留在 status)。
-      #    「這次裝失敗」的彙整(run_after_zz-install-failed-summary.ps1)是 run_after_,每次 apply 都跑、status 永遠看得到它,
-      #    照 macos.yml 排除;「裝不了」那支(zz-env-skipped.ps1)是 run_onchange_,跑過就不在 status
+      #    兩個已知run_after_（zy-device-entry與zz-install-failed-summary）每次apply都跑；
+      #    只按精確target排除，未知/onchange仍須失敗；「裝不了」那支(zz-env-skipped.ps1)是 run_onchange_,跑過就不在 status
       - name: chezmoi verify
         run: |
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
           Get-Content -Encoding utf8 "$HOME\.config\chezmoi\chezmoi.toml"
           chezmoi verify --exclude scripts
           if ($LASTEXITCODE -ne 0) { chezmoi diff --exclude scripts; exit 1 }
-          $pending = chezmoi status --include scripts | Where-Object { $_ -notmatch 'zz-install-failed-summary' }
+          . "$env:GITHUB_WORKSPACE\script\tests\windows-ci-status.ps1"
+          $pending = @(Get-UnexpectedWindowsPending -Lines @(chezmoi status --include scripts))
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($pending) { "還有腳本待跑:"; $pending; exit 1 }
 
       # 6b. ~/.gitconfig 是 create-gitconfig.ps1 建的、chezmoi 不管(#412):git config --global 寫到它,
@@ -252,7 +312,9 @@ jobs:
           if ($changed) { "第二次 apply 改了這些檔:"; $changed; exit 1 }
           $diff = chezmoi diff --exclude scripts
           if ($diff) { $diff; exit 1 }
-          $pending = chezmoi status --include scripts | Where-Object { $_ -notmatch 'zz-install-failed-summary' }
+          . "$env:GITHUB_WORKSPACE\script\tests\windows-ci-status.ps1"
+          $pending = @(Get-UnexpectedWindowsPending -Lines @(chezmoi status --include scripts))
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($pending) { "還有腳本待跑:"; $pending; exit 1 }
           "沒有重新下載($(@($before).Count) 個檔),diff 沒有輸出"
 
@@ -289,5 +351,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.use }}-logs
-          path: ${{ runner.temp }}/*.log
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/consumer-metadata.json
           if-no-files-found: ignore
+
+  # required check 看這個(ruleset):matrix job 被 if 跳過時回報的名字不展開 matrix(${{ matrix.use }}),
+  # 對不上 required check,PR 會一直卡住。這個 job 沒有 matrix,名字固定;init-apply 成功或被跳過算過。
+  result:
+    name: Windows result
+    needs: [changes, init-apply]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          INIT_APPLY: ${{ needs.init-apply.result }}
+        run: |
+          echo "changes=$CHANGES init-apply=$INIT_APPLY"
+          [ "$CHANGES" = success ] && { [ "$INIT_APPLY" = success ] || [ "$INIT_APPLY" = skipped ]; }
