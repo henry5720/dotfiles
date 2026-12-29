@@ -1,0 +1,46 @@
+# 單元測試:AGENTS.md〈怎麼驗證〉那行 discover,每個 PR 和 main 都跑。
+# 以前只在本機手動跑,main 上壞掉的測試沒人發現(#471、#473)。
+# 目前不是必須通過的 check;穩定後再加進 ruleset。
+name: Unit tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # 缺了會被 skip 的工具:chezmoi、mise、skillshare、Node 22.19+(pi)。pwsh、ssh runner 內建
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: 裝 chezmoi、mise、skillshare、PyYAML
+        run: |
+          mkdir -p "$HOME/.local/bin"; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin"
+          curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+          curl -fsSL https://raw.githubusercontent.com/runkids/skillshare/main/install.sh | INSTALL_DIR="$HOME/.local/bin" sh
+          python3 -m pip install --user --break-system-packages pyyaml
+      - name: clone agent-config(test_links 查跨 repo 連結)
+        run: |
+          # 同名分支存在就用它(跨 repo 一起改),否則用預設分支
+          git clone --depth 1 --branch "${{ github.head_ref || github.ref_name }}" https://github.com/henry5720/agent-config.git "$RUNNER_TEMP/agent-config" \
+            || git clone --depth 1 https://github.com/henry5720/agent-config.git "$RUNNER_TEMP/agent-config"
+          echo "AGENT_CONFIG_DIR=$RUNNER_TEMP/agent-config" >> "$GITHUB_ENV"
+      - run: python3 -m unittest discover -s script/tests -v

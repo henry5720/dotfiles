@@ -90,6 +90,8 @@ bash script/tests/e2e.sh termux                # 同上,termux/termux-docker:x86
 bash script/tests/e2e.sh noroot                # 同上,ubuntu:24.04 一般使用者、沒有 sudo
 ```
 
+單元測試由 `.github/workflows/unittest.yml` 在每個 PR 和 main 跑,先**不是**必須通過的 check。
+
 macOS 沒有容器,改由 GitHub Actions 的 `.github/workflows/macos.yml` 在 macOS runner 上照 Runbook 那行
 `init --apply`(精簡、完整各一次)再 `chezmoi verify`。改到 `home/` 的 PR 會自動跑,用 `gh pr checks` 看結果;
 沒有 Homebrew、`/Applications` 已經有同名 app 這兩種情況 runner 測不到,要真機。
