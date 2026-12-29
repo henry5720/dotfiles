@@ -5,6 +5,18 @@
 Codex CLI，跟 Claude Code 並用的 coding agent。MCP 由 agent-config 的 skillshare 寫進 `~/.codex/config.toml`，
 見 agent-config 的 [〈誰寫哪一段〉](https://github.com/henry5720/agent-config/blob/main/docs/mcp/README.md#誰寫哪一段)。
 
+## 選供應商
+
+| | 用什麼 | 怎麼開 |
+|---|---|---|
+| 預設（公司） | `config.toml` 的 `model_provider = "codex-lb-gcp"`，所有平台同一份 | `codex` |
+| 個人 | `personal.config.toml`：官方 `openai` provider、ChatGPT 登入 | `codex --profile personal` |
+
+- 同一個 thread 不能換 provider，`resume` 會擋；要換就開新 thread。
+- 個人 profile 的 model 取自 `chezmoi init` 時填的 `aiPersonal.codexModel`，沒填就不寫 model。
+- ChatGPT 帳號用 `codex login` 登入；`personal.config.toml` 只在 Linux、macOS、Termux 部署，Windows 沒有 `--profile personal`。
+- ⚠️ 沒有東西擋公司 gateway：個人用途忘了加 `--profile personal`，會用到公司額度。
+
 ## 常用指令
 
 ```bash

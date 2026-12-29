@@ -63,7 +63,7 @@ Claude Code、Codex、OpenCode、herdr、WakaTime、agent-config 用各自的官
 
 | 彙整裡的項目 | 寫了什麼 |
 |---|---|
-| 系統套件（基底的 git、curl，codex、opencode 的 python3 這類依賴套件，與 libatomic1 這類沒有 mise 替代的） | 缺哪些套件與 apt 的指令 `sudo apt-get install -y …` |
+| 系統套件（基底的 git、curl，snapserver 的 python3 這類依賴套件，與 libatomic1 這類沒有 mise 替代的） | 缺哪些套件與 apt 的指令 `sudo apt-get install -y …` |
 | tailscale | 只剩登入，見[第 2 步](#2-登入-tailscale)。下載失敗時這筆會寫原因與手動下載方式 |
 | ssh | 解不開 openssh-client 時才有；寫哪一步失敗，與 `sudo apt-get install -y openssh-client` |
 
