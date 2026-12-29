@@ -1027,6 +1027,19 @@ case "$1" in install) exit {install_rc};; prune) exit {prune_rc};; esac
         return (re.search(r"^AGE-SECRET-KEY-\S+$", out, re.M).group(0),
                 re.search(r"^# public key: (\S+)$", out, re.M).group(1))
 
+    def can_derive_recipient(self):
+        """chezmoi 2.75 拿掉了 age-keygen -y。"""
+        return "--convert" in subprocess.run(["chezmoi", "age-keygen", "--help"], capture_output=True, text=True, check=True).stdout
+
+    def test_age_recipient_in_existing_config_is_kept(self):
+        # 已經設好的機器再 init(升級 chezmoi 之後也一樣),公鑰不能不見,不然不能加密
+        key, public = self.new_age_key()
+        (self.dir / "key.txt").write_text(key + "\n")
+        (self.dir / "none.toml").write_text(f'encryption = "age"\n[age]\nidentity = "{self.dir / "key.txt"}"\nrecipient = "{public}"\n',
+                                            encoding="utf-8")
+        cfg = tomllib.loads(self.init_age("", data={"ageKeyAsked": True}).stdout)
+        self.assertEqual(cfg["age"], {"identity": str(self.dir / "key.txt"), "recipient": public})
+
     def test_age_key_left_empty_writes_no_key_and_no_identity(self):
         cfg = self.init_age("").stdout
         self.assertFalse((self.dir / "key.txt").exists())
@@ -1044,11 +1057,14 @@ case "$1" in install) exit {install_rc};; prune) exit {prune_rc};; esac
         self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
         parsed = tomllib.loads(cfg)
         self.assertEqual(parsed["encryption"], "age")
-        self.assertEqual(parsed["age"], {"identity": str(key_file), "recipient": public})
-        # 這份 config 加密、解密都能用(內建 age)
+        # chezmoi 2.75 起算不出公鑰,全新機器就不寫;解密不用它
+        self.assertEqual(parsed["age"], {"identity": str(key_file)} | ({"recipient": public} if self.can_derive_recipient() else {}))
+        # 別台(config 有公鑰)加密的,這份 config 解得開(內建 age)
+        (self.dir / "other.toml").write_text(f'encryption = "age"\n[age]\nidentity = "{key_file}"\nrecipient = "{public}"\n', encoding="utf-8")
+        enc = subprocess.run(["chezmoi", "--config", str(self.dir / "other.toml"), "encrypt"], input="Host fixture\n",
+                             capture_output=True, text=True, check=True).stdout
         (self.dir / "out.toml").write_text(cfg, encoding="utf-8")
         cz = ["chezmoi", "--config", str(self.dir / "out.toml")]
-        enc = subprocess.run([*cz, "encrypt"], input="Host fixture\n", capture_output=True, text=True, check=True).stdout
         self.assertNotIn("fixture", enc)
         self.assertEqual(subprocess.run([*cz, "decrypt"], input=enc, capture_output=True, text=True,
                                         check=True).stdout, "Host fixture\n")
@@ -1090,7 +1106,8 @@ case "$1" in install) exit {install_rc};; prune) exit {prune_rc};; esac
         key, public = self.new_age_key()
         (self.dir / "key.txt").write_text(key + "\n")
         cfg = tomllib.loads(self.init_age("", data={"ageKeyAsked": True}).stdout)
-        self.assertEqual(cfg["age"]["recipient"], public)
+        self.assertEqual(cfg["encryption"], "age")
+        self.assertEqual(cfg["age"].get("recipient"), public if self.can_derive_recipient() else None)
 
 if __name__ == "__main__":
     unittest.main()

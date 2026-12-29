@@ -34,7 +34,7 @@ Windows 本機沒有任務，直接用官方指令，見[下一節](#起查用�
 | 呼叫工具 | `mise -C $HOME run cua:remote desktop call list_windows '{}' [--screenshot <檔>]` | 官方 `call` 的輸出和 exit code；`--screenshot` 把截圖存到 Linux 的 `<檔>` |
 
 - 主機（`desktop`、`laptop`）是 SSH alias，一定要給，沒給 mise 會報 `Missing required arg: <host>`。
-- `up` 遇到的兩種已有的情況：`cua` workspace 已經開著，不重開，印 `status`；Driver 在跑但不在 `cua` workspace 裡（別人起的），不接管，印 `already running, not started by this task`。
+- `up` 遇到的兩種已有的情況：`cua` workspace 已經開著且 Driver 在跑，不重開，印 `status`（最多等 15 秒；沒在跑就關掉這個空的 workspace 重開）；Driver 在跑但不在 `cua` workspace 裡（別人起的），不接管，印 `already running, not started by this task`。
 - `down` 只關 label 剛好是 `cua` 的 workspace。找不到就什麼都不動、exit 1，提示可能是別人起的 Driver，要自己用官方 `stop --expected-pid <PID>` 判斷。關完 Driver 還在跑（同時有別人起的）也 exit 1，不會去停它。
 - `call` 的工具名只收英數字和 `_`，不合就不連線、exit 2；JSON 可省略（當 `{}`），一律從 stdin 傳給官方 `call`（PowerShell 5.1 會吃掉引數裡的引號），JSON 裡的單引號（含彎單引號）任務會幫你跳脫。
 - `call` 的輸出由那台寫成暫存檔，再用 `ssh type` 讀回、讀完刪掉，所以 `get_window_state` 的長元件樹不會被截斷。`--screenshot` 是官方 `--screenshot-out-file` 存在那台，再 `scp` 回來並刪掉那台的檔；只能用在 `call`。
@@ -44,7 +44,7 @@ Windows 本機沒有任務，直接用官方指令，見[下一節](#起查用�
 - 在 Windows 上跑 `cua:remote` 會報錯、exit 2，提示直接用官方 `cua-driver serve`。
 - 每個查 `status` 的步驟最多等 60 秒（`call` 120 秒，desktop 實測 `list_windows`、`get_desktop_state`、約 600KB 的 `get_window_state` 都在 10 秒內，點擊類沒量過）；`up` 等 Driver 起來最多 15 秒。超過就印 pane 最後 40 行、exit 1，臨時 workspace 照樣關掉（`up` 連 `cua` workspace 也關）。
   結果不確定時（`call` 的暫存檔可能還留在那台的 `%TEMP%\cua-call-*`），用 `cua:remote <host> ps` 確認。讀回的輸出找不到開頭標記時會說輸出被截斷，exit code 仍照實際結果。
-- herdr server 重啟時 `cua` workspace 裡的 Driver 會不會一起結束，沒驗證過（server 是開機自啟的排程工作，使用者的其他 workspace 在裡面，不能為了測這個重啟它）。
+- herdr server 重啟後會還原 `cua` workspace，但裡面是空的 shell，Driver 不會回來（2026-12-29 desktop 重新登入後看到的）。直接 `up` 就會關掉重開。
 
 ## 起、查、用、停
 

@@ -126,10 +126,13 @@ case $usage_action in
         exit "$code";;
       up)
         if [ -n "$cua_ws" ]; then
-          run_ps up "$timeout_ms" "$action"
-          printf '%s\n' "$block"
-          printf 'cua workspace 已經開著(%s),不重開。Driver %s\n' "$cua_ws" "$([ "$code" -eq 0 ] && echo 在跑 || echo '沒在跑:先 down 再 up')"
-          exit "$code"
+          # 等一下再判定,別關掉別人剛起、Driver 還沒就緒的
+          run_ps up "$timeout_ms" "$wait_up"
+          [ "$code" -ne 0 ] || { printf '%s\n' "$block"; printf 'cua workspace 已經開著(%s),不重開。Driver 在跑\n' "$cua_ws"; exit 0; }
+          [ "$code" -ne 127 ] || { printf '%s\n' "$block"; exit 127; }
+          # herdr server 重啟會還原 workspace,裡面的 Driver 不會回來
+          ssh -n "$host" herdr workspace close "$cua_ws" >/dev/null
+          printf 'cua workspace(%s)裡沒有 Driver,關掉重開\n' "$cua_ws"
         fi
         run_ps up "$timeout_ms" "$action"
         [ "$code" -ne 0 ] || { printf '%s\n' "$block"; echo 'already running, not started by this task: do not stop it unless you started it'; exit 0; }
