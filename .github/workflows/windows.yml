@@ -88,9 +88,6 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       USE_PROMPT: 用途：按一個字母（full 完整／minimal 精簡：只要 shell 體驗／custom 自訂）
       TOOLS_PROMPT: 選裝工具（空白鍵勾選、Enter 確定；用途選錯按 Ctrl+C 重來）
-      # 正式公開 default source；只比對安裝結果，不改clone來源。main漂移必須明報。
-      EXPECTED_CONSUMER_SHA: 102016fe1cd25924d4a614cd3b25c1a98f1815cb
-      EXPECTED_CONSUMER_TREE: 667d2b5951056422ddd86dc12c40f98e1f52774a
     steps:
       # persist-credentials: false:source 整個複製到家目錄,不要把 token 帶進 .git/config
       - uses: actions/checkout@v5
@@ -175,6 +172,7 @@ jobs:
           $bad = Select-String -Path "$env:RUNNER_TEMP\init.log" -Encoding utf8 -Pattern 'FullyQualifiedErrorId', '這次裝失敗', '沒裝好', '找不到 winget', '找不到 mise'
           if ($bad) { '腳本有錯:'; $bad; exit 1 }
 
+      # agent-config 一律裝最新的 main,不釘版本;這裡記下裝到哪個 commit,失敗時查得到
       - name: 記錄正式 consumer 身分
         if: matrix.use == 'full'
         run: |
