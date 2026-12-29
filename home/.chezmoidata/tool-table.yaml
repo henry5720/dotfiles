@@ -381,7 +381,7 @@ toolTable:
     # OpenCode 2(#407):官方 installer 換成 /v2/install(舊的 /install 只裝 OpenCode 1),一樣裝到 ~/.opencode/bin。
     # Windows 沒有 install.ps1,走 mise 的 npm backend(#318):npm 的 opencode-ai 只有 OpenCode 1,OpenCode 2 是 @opencode/cli;
     # allow_builds 放行它自己的 postinstall,不然 bin\opencode.exe 是佔位檔。官方寫 "Windows package managers are not supported",
-    # 能不能裝要 Windows 實機驗(#407)
+    # 但用 npm 裝得起來:desktop 實機跑過 2.6.4(2026-12-29,#437)
     opencode:
       docs: https://opencode.ai/docs/
       checked: 2026-11-28
