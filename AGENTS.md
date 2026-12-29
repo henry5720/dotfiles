@@ -14,6 +14,13 @@ Windows 只跑 `home/.chezmoiscripts/` 的 `.ps1`(白名單放行 `*.ps1`),sh、
 
 文件、註解、commit message 一律用**繁體中文**。
 
+## 新增工具或共用任務前
+
+先查官方 CLI、既有工具組合和成熟替代方案，照 [`docs/architecture.md`〈新工具怎麼整合〉](docs/architecture.md#新工具怎麼整合)
+的順序挑，第一個夠用的就停。
+裝法照 ADR 0005，不為了寫 Task 換安裝器；共用任務不依賴 Skillshare 或 skill 腳本。
+agent 的選用時機、授權與 SOP，以及 skill 流程要呼叫的腳本放 agent-config。改既有入口前先查依賴，驗過替代路徑再淘汰。
+
 ## 這個 repo 被切成兩半
 
 `.chezmoiroot` 的內容是 `home`,所以:
@@ -77,7 +84,7 @@ chezmoi verify --exclude scripts                # 同上,只看 exit code(每次
 chezmoi --no-tty execute-template --init \
   < home/.chezmoi.toml.tmpl                     # config 樣板能不能渲染
 bash -n script/*/*.sh                           # 腳本語法(shellcheck 未安裝)
-python3 -m unittest discover -s script/tests   # modify_ 與 ai-profile 的單元測試
+python3 -m unittest discover -s script/tests   # modify_、渲染快照等單元測試
 bash script/tests/e2e.sh ubuntu                # 容器 e2e:全新 ubuntu:24.04 照 README 官方指令 init --apply
 bash script/tests/e2e.sh termux                # 同上,termux/termux-docker:x86_64
 bash script/tests/e2e.sh noroot                # 同上,ubuntu:24.04 一般使用者、沒有 sudo
@@ -87,6 +94,8 @@ macOS 沒有容器,改由 GitHub Actions 的 `.github/workflows/macos.yml` 在 m
 `init --apply`(精簡、完整各一次)再 `chezmoi verify`。改到 `home/` 的 PR 會自動跑,用 `gh pr checks` 看結果;
 沒有 Homebrew、`/Applications` 已經有同名 app 這兩種情況 runner 測不到,要真機。
 
+Linux、Termux 的容器 e2e 也有 CI:`.github/workflows/linux-e2e.yml` 在 `ubuntu-latest` 跑 ubuntu、noroot、termux 三組(改到 `home/**` 或 e2e 腳本才跑,沒改到就 skipped)。先**不是**必須通過的 check,穩定後再加進 ruleset。
+
 容器 e2e 是改 `home/` 的 `run_` 腳本、套件清單、選單、externals、README 的安裝指令時唯一能從零驗證的
 方法,三個目標都要過。需要 docker、能連外(會用 HTTPS 連 GitHub,不用 SSH key);
 測的是工作目錄(含未 commit 的修改)加上 `AGENT_CONFIG_DIR` 指定的 agent-config checkout
@@ -95,7 +104,9 @@ macOS 沒有容器,改由 GitHub Actions 的 `.github/workflows/macos.yml` 在 m
 (`script/tests/container.sh` 的 `make_fixtures`)。改 agent-config 這兩支腳本時,`AGENT_CONFIG_DIR` 指到自己的 worktree。
 檢查清單與環境變數(`E2E_TAG`、`E2E_KEEP`、`AGENT_CONFIG_DIR`)寫在腳本開頭。要驗證從零安裝就跑 e2e,**不要拿自己的家目錄 `chezmoi init` 來試**。
 
-改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、config 樣板的 windows 分支)時,照 [`docs/agents/verification.md`](docs/agents/verification.md#windows-實機清單) 驗:Linux 上的單元測試、Windows CI、實機清單。
+準備合併或合併後部署驗收時，先讀 [`docs/agents/verification.md`](docs/agents/verification.md#合併與部署驗收)：哪些實機項目合併前驗、合併後 agent 怎麼 apply 驗收。
+開完 PR 跑 `gh pr merge --auto --merge`，CI 全過 GitHub 自動合併。PR 的 `## 驗證` 有任何實機項目（合併前或合併後）時不設，由擁有人合併。
+改到 Windows 會部署的檔案(白名單上的 target、`.chezmoiignore` 的 Windows 段、config 樣板的 windows 分支)時，跑相關單元測試與 Windows CI，依該文件[實機清單](docs/agents/verification.md#windows-實機清單)選與改動相關的項目。
 
 照 spec 做(`/implement-spec`)時,每張 ticket 跑什麼、integration 分支併完後跑什麼,見 [`docs/agents/verification.md`](docs/agents/verification.md#照-spec-做implement-spec)。
 不要在自己日常用的主機 apply 測試分支;那台的 `chezmoi diff` 只看、不套用。

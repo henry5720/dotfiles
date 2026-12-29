@@ -18,3 +18,15 @@
 # 本來 remote 就是 git@ 的舊機器不受影響。見 git-config(1) 的 url.<base>.pushInsteadOf。
 [url "git@github.com:"]
 	pushInsteadOf = https://github.com/
+{{- if has "gh" (index . "tools") }}
+# 勾了 gh 的機器:HTTPS 的 GitHub 用 gh 的登入帳號(等同 `gh auth setup-git` 寫的)。
+# 第一行空的 helper 是清掉先前的 helper 清單。
+# 寫 `!gh` 不寫 `!/usr/bin/gh`:gh 的位置因機器而異(apt、Termux、mise),git 以 shell 執行 helper,靠 PATH 找得到。
+# 跟 `gh auth setup-git` 寫的差在路徑字串;它之後若改寫成絕對路徑,chezmoi diff 會出現只有路徑不同的差異。
+[credential "https://github.com"]
+	helper = 
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !gh auth git-credential
+{{- end }}

@@ -4,7 +4,7 @@
 packages:
   # 基底:只放 chezmoi 自己要的。git 給 git-repo external,curl 給各安裝腳本。
   # modify_ 用 chezmoi 內建的 fromJson、fromToml(modify-template),不要 jq、python3(#204、#421);
-  # 自寫的 python3 指令(ai-profile、voice-out-speak)把 python3 寫成那個選裝工具的依賴套件(tool-table.yaml)。
+  # 自寫的 python3 指令(voice-out-speak)把 python3 寫成那個選裝工具的依賴套件(tool-table.yaml)。
   # WSL／雲端主機本來就有,但 proot Ubuntu 和最小化映像沒有,沒裝 apply 會在半路失敗。
   # 其他東西(zsh、vim、eza…)都是選裝工具,寫在 tool-table.yaml。
   # Ubuntu(WSL、雲端主機、proot Ubuntu),apt 的套件名

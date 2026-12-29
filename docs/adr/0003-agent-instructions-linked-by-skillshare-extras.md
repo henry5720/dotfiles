@@ -6,6 +6,8 @@
 
 後續：來源從 `instructions/<名字>/` 改成 skillshare 預設的 `extras/<名字>/`，`config.yaml` 不再寫 `source:`（[agent-config#164](https://github.com/henry5720/agent-config/issues/164)）。下面保留決定當時的路徑。
 
+後續：opencode 的 `routes/personal` 隨 ai-profile 拿掉（[#512](https://github.com/henry5720/dotfiles/issues/512)），`agents-md` 不再連到那個目錄。
+
 給模型讀的指令檔（Instructions）分三半管：
 
 | 管什麼 | 在哪 | 怎麼更新 |
@@ -46,7 +48,7 @@
 
 同一套做法。skillshare 在 Windows 讀 `%AppData%\skillshare\config.yaml`，由 `home/AppData/Roaming/skillshare/modify_config.yaml`
 （modify-template，Windows 沒有 sh）釘同樣兩段；`skillshare-pinned` 照 OS 產生路徑：來源換成 `%AppData%\skillshare` 底下、
-整串用反斜線（skillshare 在 Windows 存檔就是這樣，釘成斜線會一直出 diff）。sh 版與 Go template 版的行為由
+路徑跟 Linux 一樣用斜線（skillshare v0.38.8 起 Windows 存檔也寫斜線，#520；更早的版本存成反斜線，那時釘斜線會一直出 diff。舊版機器先 `skillshare upgrade`，否則存檔會改回反斜線）。sh 版與 Go template 版的行為由
 `test_skillshare_extras.py` 拿同一批輸入比對。沒開 Developer Mode 時 skillshare 把指令檔改成複製，設定不用改；
 代價是 agent-config 的內容改了要 `skillshare sync --all` 才會更新。
 

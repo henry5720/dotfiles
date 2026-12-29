@@ -62,7 +62,7 @@ zsh starship eza fzf bat ripgrep vim fastfetch gh cloudflared ttyd wakatime code
 btop bottom earlyoom code-server tailscale openssh-server herdr claude opencode pi snapserver codegraph headless-chrome playwright-cli agent-config windows-mcp
 
 ## 套件清單
-apt/pkg: git curl openssh bat cloudflared codex python eza fastfetch ffmpeg fzf gh ripgrep snapcast-client starship ttyd uv vim zsh
+apt/pkg: git curl openssh bat cloudflared codex eza fastfetch ffmpeg fzf gh ripgrep snapcast-client starship ttyd uv vim zsh
 pkg(node): nodejs-lts
 brew: 
 brew cask: 
@@ -350,7 +350,7 @@ skip_fail() {  # skip_fail <工具或步驟> <之後怎麼補>
 }
 
 base="" tools=""
-for pkg in git curl openssh bat cloudflared codex python eza fastfetch ffmpeg fzf gh ripgrep snapcast-client starship ttyd uv vim zsh; do
+for pkg in git curl openssh bat cloudflared codex eza fastfetch ffmpeg fzf gh ripgrep snapcast-client starship ttyd uv vim zsh; do
   dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' && continue
   case " git curl openssh " in
     *" $pkg "*) base="$base $pkg" ;;

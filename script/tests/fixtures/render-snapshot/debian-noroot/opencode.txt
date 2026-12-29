@@ -57,7 +57,7 @@ opencode
 node
 
 ## 套件清單
-apt/pkg: git curl python3
+apt/pkg: git curl
 brew: 
 brew cask: 
 winget: 
@@ -348,7 +348,7 @@ skip_fail() {  # skip_fail <工具或步驟> <之後怎麼補>
 }
 
 base="" tools=""
-for pkg in git curl python3; do
+for pkg in git curl; do
   dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' && continue
   case " git curl " in
     *" $pkg "*) base="$base $pkg" ;;

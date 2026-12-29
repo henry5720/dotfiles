@@ -786,18 +786,25 @@ exec "$cmd" "$@"
     # 清單裡應該有的(#454 留言的三台,獨立的期望值)
     LISTED = ["company-ec2", "desktop", "laptop"]
 
+    def age_env(self, env, with_key=True):
+        """env 加上「config 的 age.identity 指向一個存在的臨時 key 檔」(#502);with_key=False 是 identity 有設、檔案不在。"""
+        key = self.dir / "age-identity.txt"
+        if with_key and not key.exists():
+            key.write_text(subprocess.run(["chezmoi", "age-keygen"], capture_output=True, text=True, check=True).stdout)
+        return merge(env, {"chezmoi": {"config": {"age": {"identity": str(key)}}}})
+
     def apply_auth_keys(self, env=None, data=None):
         """只 apply ~/.ssh/authorized_keys 到暫存家目錄(self.dir/home)。回傳 (run, 部署出來的行)。"""
         home = self.dir / "home"
         home.mkdir(exist_ok=True)
-        run = self.chezmoi(env or WSL, "--destination", str(home), "apply", "--force", "--recursive=false",
+        run = self.chezmoi(self.age_env(env or WSL), "--destination", str(home), "apply", "--force", "--recursive=false",
                            str(home / ".ssh"), str(home / ".ssh/authorized_keys"),
                            data={"tools": ["openssh-server"], "chezmoi": {"homeDir": str(home)}, **(data or {})},
                            check=False)
         auth = home / ".ssh/authorized_keys"
         return run, auth.read_text(encoding="utf-8").splitlines() if auth.exists() else None
 
-    def test_authorized_keys_only_with_openssh_server_or_native_termux(self):
+    def test_authorized_keys_only_with_age_key_and_openssh_server_or_native_termux(self):
         for name, env, tools, ignored in (
                 ("wsl", WSL, ["openssh-server"], False), ("ubuntu", {}, ["openssh-server"], False),
                 ("android", ANDROID, [], False), ("android-vim", ANDROID, ["vim"], False),
@@ -806,10 +813,19 @@ exec "$cmd" "$@"
                 ("proot", PROOT, ["openssh-server"], True),
                 ("windows", {"chezmoi": {"os": "windows", "kernel": {"osrelease": ""}}}, ["openssh-server"], True)):
             with self.subTest(env=name):
-                lines = {l.strip() for l in self.render(env, "home/.chezmoiignore", tools).splitlines()}
+                lines = {l.strip() for l in self.render(self.age_env(env), "home/.chezmoiignore", tools).splitlines()}
                 # Windows 是白名單:沒有 ! 放行就是排除
                 listed = ".ssh/authorized_keys" in lines or ("*/*" in lines and "!.ssh/authorized_keys" not in lines)
                 self.assertEqual(listed, ignored)
+
+    def test_authorized_keys_not_managed_without_age_key(self):
+        # #502:沒有 age key(identity 沒設,或設了但檔案不在)的機器不管 authorized_keys,Linux、原生 Termux 都一樣
+        for name, env, tools in (("ubuntu", {}, ["openssh-server"]), ("wsl", WSL, ["openssh-server"]),
+                                 ("android", ANDROID, [])):
+            for case, e in (("no identity", env), ("identity file missing", self.age_env(env, with_key=False))):
+                with self.subTest(env=name, case=case):
+                    lines = {l.strip() for l in self.render(e, "home/.chezmoiignore", tools).splitlines()}
+                    self.assertIn(".ssh/authorized_keys", lines)
 
     def test_authorized_keys_is_list_plus_local_and_drops_other_lines(self):
         ssh = self.dir / "home/.ssh"

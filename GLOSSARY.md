@@ -137,8 +137,9 @@ _Avoid_: 語音參數、TTS 設定
 把一台機器上的某個 port 開給別人連時，先看連的人在不在你的 tailnet。做法見 `docs/how-to/remote-access/`。
 
 **服務**:
-跑在某一台、聽某個 port 的程式，例如瀏覽器的 debug port、網頁 shell、code-server、dev server。各自決定有沒有驗證。
-_Avoid_: server（指機器時）、app（指要開出去的那個 port 時）
+跑在某一台、讓別台透過 port 或 stdio 使用的程式，例如瀏覽器的 debug port、網頁 shell、code-server、dev server、Windows-MCP。各自決定有沒有驗證，也各自保留自己的呼叫介面。
+agent-config 的 GLOSSARY 指向這個定義，兩邊只有這一份。
+_Avoid_: server（指機器時）、app（指要開出去的那個 port 時）、通用 backend（不另造統一操作介面，見 [ADR 0009](docs/adr/0009-official-tools-plus-mise-tasks-no-unified-framework.md)）
 
 **連線**:
 從連的那一方到服務中間怎麼走，只看雙方在不在同一台、在不在同一個 tailnet：同一台直接連，tailnet 內走 ssh 轉發或 `tailscale serve`，tailnet 外給公開網址。
@@ -168,7 +169,7 @@ _Avoid_: 外掛、optional packages、模組
 
 **用途**:
 `chezmoi init` 第一個問題的答案：完整、精簡或自訂（config 存英文代號 `full`、`minimal`、`custom`；init 時按字母 `f`、`m`、`c`）。決定選單預設勾哪些選裝工具；選完沒改勾選就只認用途，預設組合改了會跟著變。每台都問，Windows 主機也是。
-_Avoid_: profile（跟 `ai-profile` 撞名）、角色、模式
+_Avoid_: profile（跟 Codex 的 `--profile` 撞名）、角色、模式
 
 **home repo**:
 放工作 repo 的資料夾，預設 `~/code`。`chezmoi init` 問一次、存在 config 的 `homeRepo`，每台都問，Windows 主機也是。共用 git hook、OpenCode 不用問就能讀的目錄、`codegraph-setup-repo` 掃的目錄都照它。
@@ -206,6 +207,10 @@ _Avoid_: dev tools（mise 的用語，範圍包含所有 CLI）、依賴（依�
 原生 Windows，由 Windows 原生 chezmoi 管；可能是 WSL 的外層，也可能沒有 WSL、本身就是開發機。跟 Linux 一樣有用途與選單，CLI 用 mise、app 用 winget 裝，安裝腳本只有 `.ps1`。有 WSL 時跟跑在它裡面的 WSL 是兩台機器，各有一份 clone、各自 `chezmoi init`。
 _Avoid_: Windows 側、host
 
+**共用任務**:
+dotfiles 部署到 mise 全域設定的 Task，人和 agent 在任意目錄用 `mise -C $HOME run <名字>` 跑。只包重複、易錯或要配對收尾的流程；呼叫的工具不必由 mise 裝，也不依賴 Skillshare。見 ADR 0008。
+_Avoid_: 單講「任務」（會跟 Issue 混淆）、快捷任務、快捷指令
+
 已配置主機上的程序分三種，記憶體、CPU 被吃滿時下場不同：
 
 **保留服務**:
@@ -237,7 +242,7 @@ _Avoid_: 安裝手冊、setup guide（指裝完之後的操作時）
 _Avoid_: 維運、day-2、之後的設定、裝完之後（README 那段是裝完之後的入口，不只這類文件）
 
 **工具文件（reference）**:
-一個工具一份，放 `docs/tools/<選裝工具表的 key>.md`；不在工具表的（例如 mise、自寫指令 ai-profile）用指令名。只寫 `--help` 找不到的指令、這個 repo 為什麼這樣裝或這樣設、踩過的坑。
+一個工具一份，放 `docs/tools/<選裝工具表的 key>.md`；不在工具表的（例如 mise）用指令名。只寫 `--help` 找不到的指令、這個 repo 為什麼這樣裝或這樣設、踩過的坑。
 固定段落：為什麼裝、常用指令、坑、更多（連官網），沒內容的段省略。`docs/tools.md` 是它們的索引。
 _Avoid_: 工具說明、tool guide、主題文件（改用工具文件或情境文件）、把官方用法抄一份
 
