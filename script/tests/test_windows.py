@@ -12,9 +12,13 @@ import tomllib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from model_expectations import model_head
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_TEMPLATE = ROOT / "home/.chezmoi.toml.tmpl"
@@ -207,14 +211,9 @@ class WindowsDeployTest(unittest.TestCase):
         self.assertEqual(fresh["providers"]["codex-lb-gcp"]["settings"]["apiKey"], "fixture")
         company = json.loads((ROOT / "home/dot_config/opencode/oh-my-opencode-slim.json").read_text())
 
-        def head(model):  # model 可以是有序候補鏈,OpenCode 的 model 只收鏈頭
-            while not isinstance(model, str):
-                model = model[0]
-            return model
-
         preset = company["presets"][company["preset"]]
-        self.assertEqual(fresh["model"], head(preset["orchestrator"]["model"]))
-        self.assertEqual(fresh["agents"]["title"]["model"], head(preset["explorer"]["model"]))
+        self.assertEqual(fresh["model"], model_head(preset["orchestrator"]["model"]))
+        self.assertEqual(fresh["agents"]["title"]["model"], model_head(preset["explorer"]["model"]))
         existing = json.dumps({"mcp": {"gh_grep": {"type": "remote", "url": "https://mcp.grep.app"}},
                                "model": "someone/else", "theme": "x"})
         kept = self.render_opencode_json(existing)
@@ -785,16 +784,25 @@ class WindowsDeployTest(unittest.TestCase):
     def test_windows_wakatime_cli_goes_to_official_location(self):
         # 兩個 plugin 找 %USERPROFILE%\.wakatime\wakatime-cli-windows-<arch>.exe(官方 release 的 zip 裡就是這個檔名);
         # 已經有就跳過,在下載之前
-        out = self.render(self.WAKATIME_SCRIPT, ["wakatime"])
-        self.assertIn("$dir = Join-Path $HOME '.wakatime'", out)
-        self.assertIn("'wakatime-cli-windows-amd64.exe'", out)
-        url = "https://github.com/wakatime/wakatime-cli/releases/latest/download/wakatime-cli-windows-amd64.zip"
-        download = out.index(url)
-        self.assertLess(out.index("Test-Path $bin"), download)
-        self.assertIn("-OutFile", out[download:])
-        self.assertLess(download, out.index("Expand-Archive"))
-        # codex 的 plugin 在 Windows 把 wakatime-cli.exe 做成複製(Linux 是 symlink)
-        self.assertIn("Join-Path $dir 'wakatime-cli.exe'", out)
+        # 官方 v2.28.5 的兩種 zip 都含同名 exe,不以執行測試的 host 架構當 target。
+        # https://github.com/wakatime/wakatime-cli/releases/tag/v2.28.5
+        for arch, other in (("amd64", "arm64"), ("arm64", "amd64")):
+            with self.subTest(arch=arch):
+                out = self.chezmoi("windows", "execute-template", self.WAKATIME_SCRIPT.read_text(encoding="utf-8"),
+                                   data={"tools": ["wakatime"], "chezmoi": {
+                                       "os": "windows", "arch": arch, "homeDir": str(self.home),
+                                       "kernel": {"osrelease": ""}}})
+                self.assertIn("$dir = Join-Path $HOME '.wakatime'", out)
+                self.assertIn(f"'wakatime-cli-windows-{arch}.exe'", out)
+                self.assertNotIn(f"wakatime-cli-windows-{other}", out)
+                url = f"https://github.com/wakatime/wakatime-cli/releases/latest/download/wakatime-cli-windows-{arch}.zip"
+                download = out.index(url)
+                self.assertLess(out.index("Test-Path $bin"), download)
+                self.assertIn("-OutFile", out[download:])
+                self.assertLess(download, out.index("Expand-Archive"))
+                # codex 的 plugin 在 Windows 把 wakatime-cli.exe 做成複製(Linux 是 symlink)
+                self.assertIn("Join-Path $dir 'wakatime-cli.exe'", out)
+                self.assertIn("Copy-Item -Path $bin -Destination $alias", out)
 
     def test_windows_wakatime_plugins_only_for_ticked_agents(self):
         claude = "plugin marketplace add https://github.com/wakatime/claude-code-wakatime.git"
