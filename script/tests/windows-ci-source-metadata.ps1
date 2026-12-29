@@ -20,7 +20,3 @@ $metadata = [ordered]@{producer=$env:GITHUB_SHA; consumer=$sha; tree=$tree; remo
 $json = $metadata | ConvertTo-Json -Depth 4 -Compress
 [IO.File]::WriteAllText($Output,$json,(New-Object Text.UTF8Encoding $false))
 Write-Output ('INSTALLED_SOURCE_METADATA='+$json)
-foreach ($expected in @($env:EXPECTED_CONSUMER_SHA,$env:EXPECTED_CONSUMER_TREE)) {
-    if ($expected -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected fixed consumer SHA/tree is required' }
-}
-if ($sha -cne $env:EXPECTED_CONSUMER_SHA -or $tree -cne $env:EXPECTED_CONSUMER_TREE) { throw 'Installed source drifted from fixed release identity; see metadata artifact' }

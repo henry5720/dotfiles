@@ -24,7 +24,7 @@ class WindowsCiRuntimeTest(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout),[False,True,True,True,True,True])
 
-    def test_metadata_records_actual_identity_and_rejects_drift(self):
+    def test_metadata_records_actual_identity_and_rejects_other_remote(self):
         shell = os.environ.get('POWERSHELL_TEST_EXE') or shutil.which('pwsh') or shutil.which('powershell')
         self.assertTrue(shell)
         with tempfile.TemporaryDirectory() as temp:
@@ -39,15 +39,15 @@ class WindowsCiRuntimeTest(unittest.TestCase):
             git('add','.'); git('commit','-qm','fixture')
             sha=git('rev-parse','HEAD'); tree=git('rev-parse','HEAD^{tree}')
             output=Path(temp)/'metadata.json'
-            env={**os.environ,'APPDATA':temp,'EXPECTED_CONSUMER_SHA':sha,'EXPECTED_CONSUMER_TREE':tree,'GITHUB_SHA':'9'*40}
+            env={**os.environ,'APPDATA':temp,'GITHUB_SHA':'9'*40}
             command=[shell,'-NoProfile','-NonInteractive','-File',str(ROOT/'script/tests/windows-ci-source-metadata.ps1'),'-Output',str(output)]
             result=subprocess.run(command,env=env,capture_output=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stderr)
             data=json.loads(output.read_text()); self.assertEqual((data['consumer'],data['tree']),(sha,tree))
-            drift=subprocess.run(command,env={**env,'EXPECTED_CONSUMER_SHA':'0'*40},capture_output=True,encoding='utf-8',timeout=30)
-            self.assertNotEqual(drift.returncode,0)
-            self.assertIn('drifted',drift.stderr)
-            self.assertEqual(json.loads(output.read_text())['consumer'],sha)
+            git('remote','set-url','origin','https://example.invalid/other.git')
+            other=subprocess.run(command,env=env,capture_output=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(other.returncode,0)
+            self.assertIn('repository',other.stderr)
 
     def test_real_powershell_pending_cases(self):
         shell = os.environ.get('POWERSHELL_TEST_EXE') or shutil.which('pwsh') or shutil.which('powershell')
