@@ -33,7 +33,7 @@ Linux／macOS 部署檔案權限為 600、目錄 700。Windows 的機密性還�
 - 修改實際配置：在有 identity 的可信任機器，用 chezmoi 的 [edit-encrypted](https://www.chezmoi.io/reference/commands/edit-encrypted/) 編輯 `home/.remote-access-services.age`，與 [SSH 加密檔](sshd.md) 同一種流程。只 commit 密文，不 commit 解密暫存檔。
 - fork 使用者：刪除原作者密文，使用自己的 key 與配置；公開範例在 [services.example.yaml](https://github.com/henry5720/agent-config/blob/main/skills/windows-sop/services.example.yaml)。不要因為下載 repo 就取得或要求原作者的解密金鑰。
 - example 更新不覆蓋實際配置。新增服務需自行加入；配置格式不相容時先依驗證訊息遷移，不在每次啟動時自動重寫。
-- `mode` 只用 `tailscale-serve` 或 `ssh-forward`；舊名 `serve`、`forward` 會被擋下並提示新名稱。`browser`、`cua` 兩筆已經沒有東西用（瀏覽器走 `ssh -N -L`，Cua 走 `cua:remote`），留著不會報錯，可以刪。
+- `mode` 只用 `tailscale-serve` 或 `ssh-forward`；舊名 `serve`、`forward` 會被擋下並提示新名稱。瀏覽器（`ssh -N -L`）和 Cua（`cua:remote`）不經這份配置，不用加；舊的 `cua` 那筆（`mode: herdr`）要刪掉，留著 `windows-mcp-hosts` 會報錯停下。
 - 秘密值留在原機制；例如 `key.env` 是既有秘密檔裡的名稱，不是把 key 放到 YAML 的位置。改配置不會輪替任何 key。
 
 配置的 template 在 `home/dot_config/private_remote-access/private_services.yaml.tmpl`，部署條件在 `home/.chezmoiignore`。條件與加密部署使用 chezmoi 現有能力：[機器差異](https://www.chezmoi.io/user-guide/manage-machine-to-machine-differences/)、[age](https://www.chezmoi.io/user-guide/encryption/age/)。

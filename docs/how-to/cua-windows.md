@@ -137,7 +137,7 @@ agent-config 原本附帶的 `remote-access`、`device-access` CLI 也能叫 Cua
 
 真的要拿回舊入口，照順序：
 
-1. agent-config：先 revert #210 的合併 commit（拿回兩支 CLI），再 `git revert af11423`（[#208](https://github.com/henry5720/agent-config/issues/208) 刪 CUA 分支的那顆），`skillshare sync`。
+1. agent-config：先 revert #202 最後移除 `mode: herdr` 的那張 PR，再 revert #210 的合併 commit（拿回兩支 CLI），再 `git revert af11423`（[#208](https://github.com/henry5720/agent-config/issues/208) 刪 CUA 分支的那顆），`skillshare sync`。
 2. dotfiles：revert #210 那張 PR 的合併 commit（拿回 symlink 和 Windows 的原生入口），`chezmoi apply`。
 3. 私人 `services.yaml` 放回 `cua` 這筆：`cua: {mode: herdr}`；要在原生 Windows 用 `--local` 的再加 `local_windows: true`。
 
