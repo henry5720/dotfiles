@@ -12,7 +12,8 @@ coding agent    herdr  claude  codex  opencode  pi  agent-config
 agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-mcp
 其他            ffmpeg  snapserver  snapclient  wakatime  earlyoom
 自寫指令        tools  ttyd-serve  playwright-extension-attach
-                windows-mcp-hosts  codegraph-setup-repo  voice-out  voice-out-speak
+                windows-mcp-hosts  codegraph-setup-repo  repo-sync
+                voice-out  voice-out-speak
 ```
 
 ## shell 日常
@@ -98,3 +99,4 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | `voice-out` | 開關朗讀串流服務（勾了 `snapserver` 才有） | [voice-out](how-to/remote-access/voice-out.md) |
 | `voice-out-speak` | 把 agent 最後一則回覆唸到朗讀串流服務，給 Stop hook 呼叫 | [voice-out](how-to/remote-access/voice-out.md#朗讀指令voice-out-speak) |
 | `codegraph-setup-repo` | 幫一個 repo 建 codegraph 索引 | [codegraph](tools/codegraph.md) |
+| `repo-sync` | 把 home repo 底下 `company/`、`personal/` 的主 checkout 快轉到最新，拉不動的保留原狀並列出原因；要定時跑就自己加 crontab，那一行寫在腳本開頭 | — |

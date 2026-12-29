@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# 把 home repo 底下 company/、personal/ 的主 checkout 快轉到各自的 upstream。
+#
+# 只 fetch 加 merge --ff-only:本機有分岔、或未提交的檔會被蓋到時,git 會拒絕並保留原狀,
+# 這裡印出原因、最後以 1 結束。不切分支、不 stash、不 rebase。
+#
+# 排程不由 chezmoi 裝,要的機器自己加(log 每次覆寫,只留最近一次的結果):
+#   50 * * * * $HOME/.local/bin/repo-sync > $HOME/.local/state/repo-sync.log 2>&1
+
+set -uo pipefail
+
+# cron 的 PATH 沒有 mise shims,post-merge hook 會找不到 codegraph
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
+export GIT_TERMINAL_PROMPT=0
+
+root="{{ regexReplaceAllLiteral "^~/" (includeTemplate "home-repo" .) "$HOME/" }}"
+failed=0
+date '+%F %T'
+for repo in "$root"company/*/ "$root"personal/*/; do
+	[ -d "$repo.git" ] || continue
+	name=$(basename "$repo")
+	# cron 直接執行它主 checkout 裡的腳本,自動更新等於沒人看過就上線
+	[ "$name" = agent-company ] && continue
+
+	before=$(git -C "$repo" rev-parse --short HEAD)
+	# 只限制 fetch 的時間:merge 寫到一半被砍會留下半套檔案
+	if out=$(timeout 5m git -C "$repo" fetch -q 2>&1 && git -C "$repo" merge -q --ff-only '@{u}' 2>&1); then
+		after=$(git -C "$repo" rev-parse --short HEAD)
+		[ "$before" = "$after" ] || echo "更新 $name $before..$after"
+	else
+		failed=1
+		printf '失敗 %s\n%s\n' "$name" "${out:-fetch 超過 5 分鐘}"
+	fi
+done
+[ "$failed" = 0 ] && echo 完成
+exit "$failed"
