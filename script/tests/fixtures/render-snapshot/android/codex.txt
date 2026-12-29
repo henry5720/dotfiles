@@ -57,7 +57,7 @@ codex
 
 
 ## 套件清單
-apt/pkg: git curl openssh codex python
+apt/pkg: git curl openssh codex
 brew: 
 brew cask: 
 winget: 
@@ -180,7 +180,7 @@ skip_fail() {  # skip_fail <工具或步驟> <之後怎麼補>
 }
 
 base="" tools=""
-for pkg in git curl openssh codex python; do
+for pkg in git curl openssh codex; do
   dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' && continue
   case " git curl openssh " in
     *" $pkg "*) base="$base $pkg" ;;

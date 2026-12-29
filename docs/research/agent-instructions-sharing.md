@@ -1,5 +1,7 @@
 # 三個 agent 共用偏好與專屬指引：研究
 
+> 後續（[#512](https://github.com/henry5720/dotfiles/issues/512)）：ai-profile 的四個入口與 `routes/personal` 已拿掉，改用 `codex --profile personal` 與 opencode 的 `/models`、`/preset`，見 [codex](../tools/codex.md)、[opencode](../tools/opencode.md)。下面是拿掉前的紀錄。
+
 日期：2026-10-09。對應 [查三個 agent 如何共用偏好並保留專屬指引](https://github.com/henry5720/dotfiles/issues/152)。只研究，未改配置、未部署。
 
 ## 收尾紀錄（2026-10-09）

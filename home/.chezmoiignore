@@ -2,6 +2,7 @@
 # 腳本放在 .chezmoiscripts/,target 名稱要帶這層目錄,只寫檔名會擋不到。
 {{- $remoteTools := splitList " " (includeTemplate "tools-to-install" .) }}
 {{- $remoteIdentity := dig "age" "identity" "" .chezmoi.config }}
+{{- $hasAgeKey := and $remoteIdentity (stat $remoteIdentity) }}
 {{- $hasRemoteConfig := and (has "agent-config" $remoteTools) $remoteIdentity (stat $remoteIdentity) (stat (joinPath .chezmoi.sourceDir ".remote-access-services.age")) }}
 {{ if eq .chezmoi.os "windows" }}
 {{- $tools := splitList " " (includeTemplate "tools-to-install" .) }}
@@ -37,13 +38,12 @@
 !.config/git/hooks/*
 {{ if has "codex" $tools -}}
 # Codex 的設定(#320),勾了才部署。config.toml 是 modify-template,所有平台同一份(#421)。
-# personal.config.toml、codex-gcp.config.toml 不放:給 ai-profile(codex-personal、codex-gcp,只有 Linux)用
+# personal.config.toml、codex-gcp.config.toml 不放:給 codex --profile 用,只有 Linux
 !.codex
 !.codex/config.toml
 {{ end -}}
 {{ if has "opencode" $tools -}}
 # OpenCode 的設定(#318),勾了才部署。opencode.json 是 modify-template(所有平台同一份,#204)。
-# routes/personal 不放:給 opencode-personal(ai-profile,只有 Linux)用,裡面還有 symlink。
 !.config/opencode
 !.config/opencode/opencode.json
 !.config/opencode/oh-my-opencode-slim.json
@@ -100,6 +100,10 @@
 !.config/mise
 !.config/mise/conf.d
 !.config/mise/conf.d/dotfiles.toml
+# 個人全域 mise Tasks(#490):Windows 讀 run_windows,由 cmd 跑
+!.config/mise/conf.d/tasks.toml
+# 原生 remote-access/device-access.exe 由 agent-config 的 zy PS installer 裝進既有
+# LOCALAPPDATA/Programs/skillshare；不是 source binary target，不放行 POSIX symlink。
 # PowerShell 版的 tools(profile 把 .local\bin 加進 PATH)
 !.local
 !.local/bin
@@ -141,9 +145,10 @@ AppData
 # 已經有 ~/.bash_profile 或 ~/.bash_login:login bash 讀的是它們、不讀 .profile,補了也沒用,不補。
 .profile
 {{ end }}
-{{ if not (or (eq .chezmoi.os "android") (index (includeTemplate "tool-install" . | fromJson).tools "openssh-server").install) }}
-# authorized_keys(#459):勾了 openssh-server 而且這台裝得了(照工具表判斷,同 install-openssh-server),或原生 Termux
-# (基底套件就有 openssh)才管。不管的機器,現有的 authorized_keys 不動。Windows 的 administrators_authorized_keys 手動。
+{{ if or (not $hasAgeKey) (not (or (eq .chezmoi.os "android") (index (includeTemplate "tool-install" . | fromJson).tools "openssh-server").install)) }}
+# authorized_keys(#459、#502):這台有 age key(作者本人的機器,同 ssh Host 段),而且勾了 openssh-server 並且裝得了
+# (照工具表判斷,同 install-openssh-server),或原生 Termux(基底套件就有 openssh)才管。
+# 不管的機器,現有的 authorized_keys 不動;沒 fork 直接用的人沒有 age key,不會被換成作者的公鑰清單。Windows 的 administrators_authorized_keys 手動。
 .ssh/authorized_keys
 {{ end }}
 {{ if eq .chezmoi.os "android" }}
@@ -165,11 +170,15 @@ AppData
 {{ if not (has "opencode" $tools) }}.config/opencode{{ end }}
 {{ if not (has "pi" $tools) }}.pi{{ end }}
 {{ if not (has "agent-config" $tools) }}.config/skillshare{{ end }}
-# playwright-extension-attach 指向 agent-config 的 browser-access skill,跑起來要 playwright-cli:
+# playwright-extension-attach 指向 agent-config 的 browser-sop skill,跑起來要 playwright-cli:
 # 兩個都勾才部署,不然是斷掉的連結(例如 Termux)。
 {{ if not (and (has "playwright-cli" $tools) (has "agent-config" $tools)) }}.local/bin/playwright-extension-attach{{ end }}
-# remote-access 指向 agent-config 的 remote-access skill,沒勾 agent-config 就是斷掉的連結。
-{{ if not (has "agent-config" $tools) }}.local/bin/remote-access{{ end }}
+# remote-access 保留舊入口；device-access 是新名稱；windows-mcp-hosts 是 #514 的新入口，都指向 agent-config，沒勾就排除。
+{{ if not (has "agent-config" $tools) }}
+.local/bin/remote-access
+.local/bin/device-access
+.local/bin/windows-mcp-hosts
+{{ end }}
 # code-server 的設定要 codeServerPassword,沒勾 code-server 的機器不會問、config 裡也沒有(見 .chezmoi.toml.tmpl)。
 {{ if not (has "code-server" $tools) }}.config/code-server{{ end }}
 # 朗讀串流服務(#290):snapserver 的設定、voice-out 開關與它包的 user service、

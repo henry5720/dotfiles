@@ -260,6 +260,34 @@
             "output": 128000
           },
           "name": "GPT-6.2-Sol"
+        },
+        "gpt-6.3-astra": {
+          "capabilities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ],
+            "reasoning": {
+              "effort": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultra"
+              ],
+              "supported": true
+            },
+            "tools": true
+          },
+          "limit": {
+            "context": 272000,
+            "output": 128000
+          },
+          "name": "GPT-6.3-Astra"
         }
         {{/* sync-teamsync-models:end */}}
       }

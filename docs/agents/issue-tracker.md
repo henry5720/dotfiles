@@ -26,5 +26,5 @@ Wayfinder map 是帶 `wayfinder:map` label 的 GitHub issue。它的決定 ticke
 
 - **Claim**：`gh issue edit <n> --add-assignee @me`，動手前的第一個寫入。issue 已關、有開著的 blocker、或已有別人的 assignee 就不做，停下來問。
 - **卡住**：`gh issue comment <n> --body "卡在…"`，不關、assignee 留著。
-- **Resolve**：`gh issue close <n> --comment "<commit、怎麼驗的>"`。PR 或 commit message 寫了 `Closes #<n>`、會進預設分支的，交給 merge 關。
+- **Resolve**：`gh issue close <n> --comment "<commit、怎麼驗的>"`。PR 或 commit message 寫了 `Closes #<n>`、會進預設分支的，交給 merge 關；有合併後實機項目的 PR 改寫 `Refs #<n>`，照 [`verification.md`](verification.md#合併與部署驗收) 驗完再關。
   `/implement-spec` 的 ticket 什麼時候關，照 `issue-status` skill〈完成〉的例外。

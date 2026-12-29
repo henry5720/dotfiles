@@ -119,18 +119,27 @@ check_no_browser_wrappers() {
 # authorized_keys = repo 的公鑰清單(.chezmoidata/authorized-keys.yaml)+ ~/.ssh/authorized_keys.local(#459)。
 # $FIX/key.pub 當作只給這台的 key 放進 local 檔;authorized_keys 先塞一行清單以外的,apply 後要被拿掉。
 # 塞過之後檔案跟 chezmoi 上次寫的不一樣,不加 --force 的話 --no-tty 會停在「要不要覆蓋」。
+# 只有這台有 age key 才管 authorized_keys(#502):e2e 機器預設沒有 key,先看不管(指名 apply 會報 not managed,所以只看 managed),
+# 再放臨時 key(測試自己產生的)看會管。
 AUTH_LIST="~/.local/share/chezmoi/home/.chezmoidata/authorized-keys.yaml"
 check_authorized_keys() {  # check_authorized_keys <apply 指令,要帶 --force>
   step "local 檔放一把 key、authorized_keys 塞一行清單以外的" \
     "mkdir -p ~/.ssh && cat $FIX/key.pub > ~/.ssh/authorized_keys.local && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStale stale-key' >> ~/.ssh/authorized_keys"
+  check "沒有 age key:不管 authorized_keys,清單以外的行還在" \
+    "! chezmoi managed | grep -qx .ssh/authorized_keys && grep -q IStale ~/.ssh/authorized_keys"
+  step "放臨時 age key,config 設 age identity" \
+    "chezmoi age-keygen -o ~/.config/chezmoi/age-test-key.txt 2>/dev/null && printf '[age]\nidentity = \"%s\"\n' ~/.config/chezmoi/age-test-key.txt >> ~/.config/chezmoi/chezmoi.toml"
   check "apply exit 0" "$1"
   check "authorized_keys 剛好是清單加 local 檔、清單以外的行拿掉;權限 600" \
     "expected=\$( { sed -n 's/^  - //p' $AUTH_LIST; cat $FIX/key.pub; } ) && [ \"\$(cat ~/.ssh/authorized_keys)\" = \"\$expected\" ] && [ \"\$(stat -c %a ~/.ssh/authorized_keys)\" = 600 ]"
+  # 臨時 key 解不開 repo 的 .ssh-hosts.age,留著後面整份 apply 會在 .ssh/config 失敗:測完拿掉,回到沒有 age key
+  step "拿掉臨時 age key" \
+    "sed -i '/^\[age\]\$/,/age-test-key\.txt\"\$/d' ~/.config/chezmoi/chezmoi.toml && rm -f ~/.config/chezmoi/age-test-key.txt && ! grep -q age-test-key ~/.config/chezmoi/chezmoi.toml"
 }
 
-# 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-access skill,
+# 接個人電腦日常的 Chrome(#264):~/.local/bin/playwright-extension-attach 指向 agent-config 的 browser-sop skill,
 # 勾了 playwright-cli 和 agent-config 才部署(.chezmoiignore);fixture 放的是 agent-config 的真腳本,見 container.sh。
-ATTACH_TARGET='$HOME/.config/skillshare/skills/browser-access/scripts/playwright-extension-attach'
+ATTACH_TARGET='$HOME/.config/skillshare/skills/browser-sop/scripts/playwright-extension-attach'
 check_playwright_extension_attach() {  # check_playwright_extension_attach <有沒有勾 playwright-cli 和 agent-config:yes|no>
   if [ "$1" = yes ]; then
     check "playwright-extension-attach 指向 agent-config 的腳本" \
@@ -608,8 +617,6 @@ scenario_ubuntu() {
     check "基底套件 $p 已安裝" "dpkg-query -W -f='\${Status}' $p | grep -q 'install ok installed'"
   done
   check "基底不裝 jq(#421)" "! dpkg-query -W -f='\${Status}' jq 2>/dev/null | grep -q 'install ok installed'"
-  # ai-profile 是 python3 腳本,python3 寫成 codex 的依賴套件(#421);映像本來沒有 python3
-  check "python3 跟著 codex 的依賴套件裝好" "dpkg-query -W -f='\${Status}' python3 | grep -q 'install ok installed'"
   step "e2e 自己的檢查要用的 ${E2E_UBUNTU_TOOLS[*]}(不是基底)" "sudo apt-get update -qq && sudo apt-get install -y -qq ${E2E_UBUNTU_TOOLS[*]} >/dev/null"
   if [ "$TARGET_ARCH" != amd64 ]; then
     # Google Chrome 沒有 Linux ARM64 版;測試用 Playwright 官方的 Chromium,
@@ -668,10 +675,6 @@ scenario_ubuntu() {
   check "有 root:ssh config 沒有 ProxyCommand、沒有補裝家目錄的 ssh" \
     "[ -f ~/.ssh/config ] && ! grep -qi ProxyCommand ~/.ssh/config && [ ! -e ~/.local/bin/ssh ] && [ ! -e ~/.local/opt/openssh ]"
   check "zshrc 沒被 installer 改動(nvm 等不能往 ~/.zshrc 追加)" "chezmoi verify ~/.zshrc"
-  # Termux 用 .chezmoiignore 排除這支;Ubuntu 上要照常跑(scriptState 記下它的名字就是跑完了)。
-  # 沒有 python3 時它渲染成空的(#421);這台的 python3 是 codex 的依賴套件裝的,所以要有跑
-  check "移除 chezmoi MCP 的 python 腳本有跑" \
-    "chezmoi state dump --format json | jq -e '[.scriptState[].name] | index(\".chezmoiscripts/remove-chezmoi-mcp.py\")'"
   # Termux 字型三件套只給 android;Ubuntu 上什麼都不多。
   check "沒有 ~/.termux/font.ttf" "[ ! -e ~/.termux/font.ttf ] && [ ! -L ~/.termux/font.ttf ]"
   # 全新容器原本沒有這個目錄,chezmoi 也不該為了 android 的 symlink 建出空目錄。
@@ -1338,11 +1341,12 @@ scenario_termux() {
   # Termux 的 chsh 寫的是 ~/.termux/shell 這個 symlink,不是 passwd。
   check_zsh_env "readlink -f ~/.termux/shell"
 
-  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),也不用手動放 key:apply 寫成公鑰清單(#459)
+  # 原生 Termux 不用勾 openssh-server(基底就有 openssh),有 age key 時 apply 寫成公鑰清單(#459、#502)
   bold "▶ authorized_keys = 公鑰清單 + local 檔"
-  check "init --apply 時就寫了:authorized_keys 有清單的第一把" \
-    "grep -qF \"\$(sed -n 's/^  - //p' $AUTH_LIST | head -n 1)\" ~/.ssh/authorized_keys"
-  check_authorized_keys "chezmoi apply --no-tty --force"
+  check "init --apply 時沒有 age key:不管 authorized_keys(#502)" \
+    "! chezmoi managed | grep -qx .ssh/authorized_keys"
+  # 只 apply 這個檔:臨時 key 解不開 .ssh-hosts.age,整份 apply 會在 .ssh/config 失敗
+  check_authorized_keys "chezmoi apply --no-tty --force ~/.ssh/authorized_keys"
 
   bold "▶ 第二次 apply"
   check "除了每次都跑的 zz-root-skipped-summary,沒有腳本待跑" \
@@ -1627,7 +1631,7 @@ noroot_full_checks() {
   check "沒有 ~/.local/share/mise/installs/node" "[ ! -e ~/.local/share/mise/installs/node ]"
   check_skipped tailscale
   check "已經有 ~/.bash_profile 時不補 ~/.profile" "[ -e ~/.bash_profile ] && [ ! -e ~/.profile ]"
-  # 映像已有基底套件 git、curl 與 codex、opencode 的依賴 python3,libatomic1 不再進 apt 清單(#342),mise 裝的與 zsh 也不算:沒有要 apt 的
+  # 映像已有基底套件 git、curl,libatomic1 不再進 apt 清單(#342),mise 裝的與 zsh 也不算:沒有要 apt 的
   check "略過彙整沒有系統套件(沒有要 apt 的套件)" \
     "! sed -n '/^$SKIP_HEADER/,\$p' ~/e2e-init.log | grep -qF -- '- 系統套件:'"
   check "改由 mise 裝的不在略過彙整(gh、fastfetch、code-server、cloudflared)" \

@@ -46,7 +46,7 @@ Windows 帳號是不是管理員：`net localgroup administrators` 的清單裡�
 
 ## authorized_keys 由公鑰清單決定
 
-Linux、WSL 勾了 openssh-server，以及原生 Termux，`chezmoi apply` 把 `~/.ssh/authorized_keys`（權限 600）寫成：
+這台有 age key，而且是 Linux、WSL 勾了 openssh-server，或原生 Termux，`chezmoi apply` 把 `~/.ssh/authorized_keys`（權限 600）寫成：
 repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../../../home/.chezmoidata/authorized-keys.yaml)
 加上這台的 `~/.ssh/authorized_keys.local`（不進 git，沒有就當空的）。其他行會被拿掉。
 
@@ -57,6 +57,8 @@ repo 的公鑰清單 [`home/.chezmoidata/authorized-keys.yaml`](../../../home/.c
   chezmoi 發現檔案被改過會先問要不要覆蓋，在那之前把那行搬進 local 檔。
 - **第一次換成清單之前**，這台 `authorized_keys` 裡清單以外還要留的 key 先搬進 `authorized_keys.local`，不然第一次 apply 就被拿掉。
 - 清單是空的或有一行不像公鑰時，apply 會失敗，`authorized_keys` 不動。
+- **沒有 age key 的機器不管 `authorized_keys`**（#502），現有的檔不動。這是為了沒 fork 直接用的人：不會被換成作者裝置的公鑰清單。
+  代價：自己的機器 `chezmoi init` 時 age key 留空（不信任的機器），要從自己的裝置 SSH 進去，得手動把公鑰放進 `~/.ssh/authorized_keys`。
 - Windows 不自動寫：管理員帳號的 `administrators_authorized_keys` 要系統管理員權限，照[公鑰放哪、權限](#公鑰放哪權限)手動放。
 
 樣板：[`home/private_dot_ssh/private_authorized_keys.tmpl`](../../../home/private_dot_ssh/private_authorized_keys.tmpl)，哪些機器部署寫在 `home/.chezmoiignore`。

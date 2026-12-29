@@ -66,7 +66,7 @@ def projects(root, configs, enabled):
             if (path / '.git').is_dir():
                 yield path.resolve(), name
             continue
-        candidates = [root / group / name for group in ('', 'company', 'personal', 'references')]
+        candidates = [root / group / name for group in ('company', 'personal', 'references')]
         found = {p.resolve() for p in candidates if (p / '.git').is_dir()}
         if len(found) > 1:
             raise ValueError(f'找到多個同名 repo：{name}')
@@ -77,23 +77,6 @@ def projects(root, configs, enabled):
 
 
 def layout(root, clone, groups, configs):
-    for repo in sorted(root.iterdir()):
-        if repo.is_symlink() or not (repo / '.git').is_dir():
-            continue
-        remote = subprocess.run(['git', '-C', str(repo), 'config', '--local', '--get',
-                                 'remote.origin.url'], capture_output=True, text=True)
-        match = re.fullmatch(r'(?:git@github[.]com:|https://github[.]com/)([^/]+)/[^/]+',
-                             remote.stdout.strip().rstrip('/'), re.I)
-        group = groups.get(match[1].lower()) if match else None
-        if not group:
-            continue
-        link = root / group / repo.name
-        if link.is_symlink() and link.resolve() == repo:
-            continue
-        if os.path.lexists(link):
-            raise ValueError(f'分類路徑衝突，不覆蓋：{link}')
-        yield f'分類 {link} → {repo}', lambda p=link, name=repo.name: p.symlink_to('../' + name)
-
     if clone:
         if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*', clone):
             raise ValueError('請指定 GitHub owner/repo')
@@ -101,7 +84,7 @@ def layout(root, clone, groups, configs):
         if name.lower() in {n.lower() for n in configs}:
             raise ValueError('配置 repo 請依 dotfiles 說明安裝')
         dest = root / groups[owner.lower()] / name
-        if any(os.path.lexists(root / g / name) for g in ('', 'company', 'personal', 'references')):
+        if any(os.path.lexists(root / g / name) for g in ('company', 'personal', 'references')):
             raise ValueError(f'已有同名路徑，不重複 clone：{name}')
         yield f'下載 {clone} → {dest}', lambda: subprocess.run(
             ['git', 'clone', '--', f'git@github.com:{clone}.git', str(dest)], check=True)
