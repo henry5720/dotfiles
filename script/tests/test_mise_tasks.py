@@ -266,6 +266,16 @@ cp {self.dir}/remote_shot.png "$3"
         self.assertFalse(any("--label cua " in c or c.endswith("--label cua") for c in self.creates()))
         self.assertFalse(any("pane run" in c and "serve" in c for c in self.ssh_calls()))
 
+    def test_up_replaces_a_cua_workspace_without_a_driver(self):
+        # herdr server 重啟後還原的空 workspace:第 1 次 create 等 Driver(沒等到),之後照一般的 up
+        self.fake_ssh([self.OFF, self.OFF, "", self.ON], workspaces=self.LIST_CUA)
+        r = self.remote("desktop", "up")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("started in herdr workspace cua", r.stdout)
+        self.assertEqual([c.split("--label ")[1].split()[0] for c in self.creates()], ["cua-up", "cua-up", "cua", "cua-up"])
+        self.assertIn("Start-Sleep", self.sent_powershell())  # 等過才判定
+        self.assertEqual(sum(c.endswith("workspace close w3") for c in self.ssh_calls()), 1)
+
     def test_up_does_not_take_over_a_driver_started_by_someone_else(self):
         self.fake_ssh(self.ON)
         r = self.remote("desktop", "up")
