@@ -1,6 +1,7 @@
 """遠端工具私人配置：age 解密、部署條件與權限；只使用臨時金鑰與假資料。"""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -32,7 +33,7 @@ class RemoteAccessConfigTest(unittest.TestCase):
         shutil.copyfile(ROOT / "home" / source_target, path)
         self.key = self.root / "identity.txt"
         self.run_cmd("chezmoi", "age-keygen", "-o", str(self.key))
-        recipient = self.run_cmd("chezmoi", "age-keygen", "-y", str(self.key)).stdout.strip()
+        recipient = re.search(r"^# public key: (\S+)$", self.key.read_text(), re.M).group(1)
         self.config = self.root / "chezmoi.toml"
         self.config_text = f'encryption = "age"\n[age]\nidentity = {json.dumps(str(self.key))}\nrecipient = {json.dumps(recipient)}\n'
         self.config.write_text(self.config_text)
