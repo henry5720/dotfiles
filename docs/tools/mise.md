@@ -35,6 +35,11 @@ Termux 走 `pkg`、macOS 走 `brew`，不用這份。
 | 移除 | 先打 `tools` 取消勾選，再 `mise uninstall <工具>`；只 uninstall 的話，清單有變時 apply 會再裝回來 |
 | 更新 mise 本身 | `mise self-update` |
 | 有問題先跑 | `mise doctor` |
+| 列出共用任務 | `mise -C $HOME tasks ls --global`（給程式讀加 `--json`；只是定義清單，服務有沒有在跑要問工具本身） |
+| 跑共用任務 | `mise -C $HOME run <任務>`，例如 `mise -C $HOME run chezmoi:status` 看 apply 會改到哪些檔；為什麼加 `-C $HOME` 見〈坑〉 |
+
+共用任務是這個 repo 部署到 `~/.config/mise/conf.d/tasks.toml` 的全域任務。要加任務改 repo 的
+`home/dot_config/mise/conf.d/tasks.toml`，寫法和規則見那份檔頭註解；寫法範例見 [mise Tasks](https://mise.jdx.dev/tasks/)。
 
 ## 坑
 
@@ -42,6 +47,7 @@ Termux 走 `pkg`、macOS 走 `brew`，不用這份。
 |---|---|
 | apply 印「mise install 有工具沒裝好」 | 多半是 GitHub API 限流（未登入每小時 60 次）：`GITHUB_TOKEN=$(gh auth token) mise install` |
 | 打指令跑到 apt 的舊版 | 開新的 zsh（舊 shell 的 PATH 沒有 shims 在前面）；再不行 `mise which <指令>` 看 |
+| 在專案目錄 `mise run <任務>` 跑到專案的同名任務 | 專案任務蓋掉全域的；`mise run --global <任務>` 會報 `'--global' cannot be used with '[TASK]'`（`--global` 只篩選單）。改用 `mise -C $HOME run <任務>`，全域任務本來就在家目錄跑（2026-12 實測 mise 2026.11.15） |
 | bash 裡找不到 eza 這類指令 | 只有 zsh 把 shims 加進 PATH；bash 用 `~/.local/share/mise/shims/<指令>` |
 
 ## 更多

@@ -11,8 +11,8 @@ shell 日常      zsh  starship  eza  fzf  bat  ripgrep  vim  fastfetch  btop  b
 coding agent    herdr  claude  codex  opencode  pi  agent-config
 agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-mcp
 其他            ffmpeg  snapserver  snapclient  wakatime  earlyoom
-自寫指令        tools  ai-profile  ttyd-serve  playwright-extension-attach  remote-access
-                codegraph-setup-repo  voice-out  voice-out-speak
+自寫指令        tools  ttyd-serve  playwright-extension-attach  remote-access
+                windows-mcp-hosts  codegraph-setup-repo  voice-out  voice-out-speak
 ```
 
 ## shell 日常
@@ -60,6 +60,7 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | opencode | OpenCode | [opencode](tools/opencode.md) |
 | pi | Pi coding agent；從公司 gateway 即時探索 models，provider 與預設模型由 chezmoi 放 | [Pi](tools/pi.md) |
 | agent-config | 用 skillshare 統一管理各 agent 的 skills、MCP、全域規則 | [skillshare](https://skillshare.runkids.cc/) |
+| orca | 管 worktree、開 agent、看 diff 的桌面 app；Windows 上手動裝，不由這個 repo 裝 | [Orca](tools/orca.md) |
 
 ## agent 輔助
 
@@ -91,10 +92,10 @@ agent 輔助      codegraph  headless-chrome  playwright-cli  node  uv  windows-
 | 指令 | 做什麼 | 連結 |
 |---|---|---|
 | `tools` | 改用途、加減選裝工具 | [改設定與更新](after-install.md) |
-| `codex-work`、`codex-personal`、`opencode-work`、`opencode-personal` | 用公司或個人帳號開 agent（都是 `ai-profile`） | [ai-profile](tools/ai-profile.md) |
 | `ttyd-serve` | 把 terminal 開成網頁（綁 127.0.0.1、隨機密碼），Ctrl+C 就關；給 tailnet 外的人再接 `remote-access funnel` | [ttyd-serve](how-to/remote-access/ttyd-serve.md) |
 | `playwright-extension-attach` | 讓 agent 經插件接你日常的 Chrome（勾了 `playwright-cli` 才有） | [瀏覽器](how-to/remote-access/browser.md#插件獨立-profile日常-profile-都能裝) |
 | `remote-access` | 把一個 port 開成 tailnet 外的公開網址（Funnel、quick tunnel）：開、從公網驗證、收（勾了 `agent-config` 才有） | [開給別人連〈tailnet 外〉](how-to/remote-access/README.md#tailnet-外) |
+| `windows-mcp-hosts` | 一個 MCP 入口接本機加好幾台 Windows 的 Windows-MCP（`mcp`），另有 `up`、`down`、`ps`、`key`；四個 client 的 `windows-mcp` 都走它（勾了 `agent-config` 才有；Windows 是原生 `windows-mcp-hosts.exe`，agent-config 還沒有 `windows-sop` 時不裝） | [windows-mcp](how-to/remote-access/windows-mcp.md) |
 | `voice-out` | 開關朗讀串流服務（勾了 `snapserver` 才有） | [voice-out](how-to/remote-access/voice-out.md) |
 | `voice-out-speak` | 把 agent 最後一則回覆唸到朗讀串流服務，給 Stop hook 呼叫 | [voice-out](how-to/remote-access/voice-out.md#朗讀指令voice-out-speak) |
 | `codegraph-setup-repo` | 幫一個 repo 建 codegraph 索引 | [codegraph](tools/codegraph.md) |

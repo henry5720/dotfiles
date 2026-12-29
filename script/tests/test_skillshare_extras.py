@@ -30,7 +30,6 @@ LINKS = {
     # commit 指引:路徑要對上 AGENTS.md 與 opencode.json 引用的位置
     "opencode": {
         ".config/opencode/AGENTS.md": AGENTS_MD,
-        ".config/opencode/routes/personal/AGENTS.md": AGENTS_MD,
         ".config/opencode/commit-instructions.md": OPENCODE_COMMIT,
     },
     "pi": {".pi/agent/AGENTS.md": AGENTS_MD},
@@ -80,12 +79,15 @@ CODEX_TARGET = """\
       path: ~/.agents/skills
 """
 # opencode、pi 有 target;它們讀得到的 claude、codex 目錄有人同步時 skills 關掉(只為了 MCP sync)。
-# enabled 排在 path 後面,跟 skillshare 存檔的順序一樣
+# enabled 排在 path 後面,跟 skillshare 存檔的順序一樣;opencode 不收 agents(Claude Code 格式,它的 agent 由 oh-my-opencode-slim 管)
 OPENCODE_TARGET = """\
   opencode:
     skills:
       path: ~/.config/opencode/skills
       enabled: false
+    agents:
+      exclude:
+        - '*'
 """
 PI_TARGET = """\
   pi:
@@ -147,7 +149,7 @@ class SkillshareConfigTest(unittest.TestCase):
         self.assertEqual(self.section(out, "targets"),
                          "targets:\n" + CLAUDE_TARGET + CODEX_TARGET + OPENCODE_TARGET + PI_TARGET)
         self.assertEqual(self.extras_paths(out), [
-            "~/.claude", "~/.codex", "~/.config/opencode", "~/.config/opencode/routes/personal", "~/.pi/agent",
+            "~/.claude", "~/.codex", "~/.config/opencode", "~/.pi/agent",
             "~/.config/agent-commit", "~/.claude/rules", "~/.config/opencode",
         ])
         # 來源用 skillshare 預設的 ~/.config/skillshare/extras/<name>/,不寫 source
@@ -158,7 +160,7 @@ class SkillshareConfigTest(unittest.TestCase):
         out = self.run_script(["opencode", "agent-config"])
         self.assertEqual(self.section(out, "targets"), "targets:\n" + OPENCODE_TARGET.replace("      enabled: false\n", ""))
         self.assertEqual(self.extras_paths(out), [
-            "~/.config/opencode", "~/.config/opencode/routes/personal",
+            "~/.config/opencode",
             "~/.config/agent-commit", "~/.config/opencode",
         ])
 
@@ -227,23 +229,17 @@ class SkillshareConfigTest(unittest.TestCase):
 
     @staticmethod
     def windowsify(text):
-        """Linux 的路徑換成 skillshare 在 Windows 存檔的樣子:設定目錄在 %AppData%,~ 開頭的路徑用反斜線。"""
+        """Linux 的路徑換成 skillshare 在 Windows 存檔的樣子:設定目錄在 %AppData%,~ 開頭的路徑仍是斜線(v0.38.8 起,#520)。"""
         text = text.replace("~/.config/skillshare", "~/AppData/Roaming/skillshare")
-        return re.sub(r"~/\S*", lambda m: m.group(0).replace("/", "\\"), text)
+        return text
 
-    def test_windows_paths_use_appdata_and_backslashes(self):
+    def test_windows_paths_use_appdata_and_slashes(self):
         out = self.run_windows(ALL)
-        self.assertIn("      path: ~\\.claude\\skills\n", out)
+        self.assertIn("      path: ~/.claude/skills\n", out)
         self.assertNotIn("source:", self.section(out, "extras"))
-        self.assertIn("  skills: ~\\AppData\\Roaming\\skillshare\\skills\n", out)
-        self.assertNotIn("/", out)
-        self.assertNotIn(".config\\skillshare", out)
-
-    def test_windows_opencode_skips_personal_route(self):
-        # routes/personal 給只有 Linux 的 opencode-personal 用,Windows 不部署它(#318),Extras 也不連過去
-        self.assertEqual(self.extras_paths(self.run_windows(["opencode", "agent-config"])), [
-            "~\\.config\\opencode", "~\\.config\\agent-commit", "~\\.config\\opencode",
-        ])
+        self.assertIn("  skills: ~/AppData/Roaming/skillshare/skills\n", out)
+        self.assertNotIn("\\", out)
+        self.assertNotIn(".config/skillshare", out)
 
     def test_windows_matches_linux_for_same_input(self):
         # Windows 沒有 sh,另寫一份 Go template;同一批輸入,輸出要跟 Linux 那份只差路徑
@@ -259,9 +255,7 @@ class SkillshareConfigTest(unittest.TestCase):
             with self.subTest(tools=tools, existing=(existing or "")[:40]):
                 linux = self.run_script(tools, existing or "")
                 win = self.run_windows(tools, None if existing is None else self.windowsify(existing))
-                # Windows 只少 opencode 的 routes/personal 那個目標(見上一個測試)
-                route = "      - path: ~\\.config\\opencode\\routes\\personal\n"
-                self.assertEqual(win, self.windowsify(linux).replace(route, ""))
+                self.assertEqual(win, self.windowsify(linux))
                 self.assertEqual(self.run_windows(tools, win), win)
 
     # ===============================================================
