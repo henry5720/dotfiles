@@ -335,8 +335,7 @@ class WindowsDeployTest(unittest.TestCase):
         env = {**os.environ, "PATH": str(bin_dir)}
         key_file = tmp / "key.txt"
         subprocess.run(["chezmoi", "age-keygen", "-o", str(key_file)], env=env, capture_output=True, check=True)
-        public = subprocess.run(["chezmoi", "age-keygen", "-y", str(key_file)], env=env, capture_output=True,
-                                text=True, check=True).stdout.strip()
+        public = re.search(r"^# public key: (\S+)$", key_file.read_text(), re.M).group(1)
         cfg = f'encryption = "age"\n[age]\n    identity = "{key_file}"\n    recipient = "{public}"\n'
         self.cfg.write_text(cfg, encoding="utf-8")
         hosts_file = self.source / ".ssh-hosts.age"

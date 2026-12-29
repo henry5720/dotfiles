@@ -198,7 +198,8 @@
        會回傳提示文字本身,AGENTS.md 那行驗證會被擋下來。
        之後要加:把 key 存成那個 key.txt 再跑 `chezmoi init`。key 不進 [data],只存在 key 檔一份。
        用 chezmoi 內建的 age(useBuiltinAge 維持預設),機器上不用裝 age。
-       recipient(公鑰)從 key 算出來寫進 [age],`chezmoi encrypt`、`chezmoi edit-encrypted` 才能加密。
+       recipient(公鑰)只有 `chezmoi encrypt`、`chezmoi edit-encrypted` 加密時要用,解密不用。chezmoi 2.75 拿掉了 `age-keygen -y`:
+       舊版照樣從 key 算;2.75 起沿用這台 config 已有的,新機器沒有就不寫 —— 要在那台加密,從別台的 config 抄 recipient 到 [age]。
        寫檔:Go template 沒有寫檔的函式,只能經 output 叫 shell;key 先驗過只有 [0-9A-Z-],嵌進 PowerShell 字串不用跳脫。
        Windows 先建空檔、設好 ACL 才寫入 key,設 ACL 失敗就不寫。
        設定目錄不用 dir 取:sprig 的 dir 只認 /,遇到 C:\…\chezmoi.toml 會回 "."。 */ -}}
@@ -223,11 +224,14 @@
 {{-   end -}}
 {{- end -}}
 {{- $ageRecipient := "" -}}
-{{- if stat $ageKeyFile -}}
+{{- $ageOn := not (not (stat $ageKeyFile)) -}}
+{{- if and $ageOn (semverCompare "<2.75.0-0" .chezmoi.version.version) -}}
 {{-   $ageRecipient = output .chezmoi.executable "--config" .chezmoi.configFile "age-keygen" "-y" $ageKeyFile | trim -}}
+{{- else if $ageOn -}}
+{{-   $ageRecipient = dig "age" "recipient" "" .chezmoi.config -}}
 {{- end -}}
 {{- $personal := default dict (index . "aiPersonal") -}}
-{{- if $ageRecipient }}
+{{- if $ageOn }}
 encryption = "age"
 {{ end -}}
 
@@ -245,11 +249,13 @@ encryption = "age"
     # 個人 Codex 使用的非秘密模型資料。
     [data.aiPersonal]
     codexModel = {{ default "" (index $personal "codexModel") | quote }}
-{{- if $ageRecipient }}
+{{- if $ageOn }}
 
 [age]
     identity = {{ $ageKeyFile | quote }}
+{{-   if $ageRecipient }}
     recipient = {{ $ageRecipient | quote }}
+{{-   end }}
 {{- end }}
 {{- if $windows }}
 
