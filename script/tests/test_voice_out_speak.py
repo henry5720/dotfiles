@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEAK = ROOT / "home/dot_local/bin/executable_voice-out-speak"
+
+try:
+    from .voice_group_fixture import GroupFixture, one_cpu
+except ImportError:  # 直接執行檔案或 unittest discover
+    from voice_group_fixture import GroupFixture, one_cpu
 
 # 假 TTS:stdin 是要唸的文字,stdout 是「語音」。預設原樣吐回,測試從 pipe 讀到的就是被唸的文字
 ECHO_TTS = f"{sys.executable} -c 'import sys; sys.stdout.write(sys.stdin.read())'"
@@ -528,26 +534,48 @@ sys.stdout.write('PCM:' + open(a[a.index('-i') + 1], encoding='utf-8').read())
         self.assertTrue(log.read_text(encoding="utf-8").startswith("舊錯誤\n"))
 
     def test_background_survives_hook_process_group_kill(self):
-        # Codex 的 hook 行程結束時會 kill 整個 process group:背景的子行程要在父行程回來之前就脫離。
-        # 假的 hook:sh 開自己的 process group,voice-out-speak --background 一回來就 kill -9 整個 group。
-        # 父行程 exit 與子行程 setsid 之間是 race:CPU 滿載時子行程比較晚排到,跑多次才抓得到
-        reader = Reader(self.fifo)
-        busy = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(os.cpu_count() or 1)]
-        self.addCleanup(lambda: [b.kill() or b.wait() for b in busy])
+        # #472：同 session 新回覆會刻意取代舊的，不能把取代造成的漏收誤判為 setsid race。
+        # 首兩則 fake TTS 明確重疊，避免快機器剛好沒有重疊而讓錯誤 fixture 偶爾過關。
         runs = 100
-        for i in range(runs):
-            hook = f"{shlex.quote(sys.executable)} {shlex.quote(str(SPEAK))} --background; kill -9 0"
-            subprocess.run(["sh", "-c", hook], env=self.env(), input=stop_json(f"第{i}則"), text=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, timeout=10)
-        for b in busy:
-            b.kill()
-            b.wait()
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and reader.data.decode("utf-8", "ignore").count("則") < runs:
-            time.sleep(0.1)
-        spoken = reader.close()
-        missing = [i for i in range(runs) if f"第{i}則" not in spoken]
-        self.assertEqual(missing, [], f"{len(missing)}/{runs} 則被 kill 整個 process group 時一起砍掉")
+        fixture = ROOT / 'script/tests/fixtures/voice_group_tts.py'
+        for pressure in (False, True):
+            with self.subTest(pressure=pressure):
+                metrics = {}
+                try:
+                    with one_cpu(pressure) as (busy, metrics):
+                        group = GroupFixture(self.dir / ('pressure' if pressure else 'normal'), self.fifo)
+                        try:
+                            tts = ' '.join(shlex.quote(str(p)) for p in (sys.executable, fixture, group.directory))
+                            hook_groups = {}
+                            for i in range(runs):
+                                if busy and busy.poll() is None:
+                                    metrics['active_pressure_hooks'] += 1
+                                hook = f'{shlex.quote(sys.executable)} {shlex.quote(str(SPEAK))} --background; kill -9 0'
+                                with subprocess.Popen(['sh', '-c', hook], env=self.env(tts), text=True,
+                                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                                      stderr=subprocess.DEVNULL, start_new_session=True) as proc:
+                                    hook_groups[i] = proc.pid
+                                    proc.communicate(stop_json(f'第{i}則', session=f'kill-group-{pressure}-{i}'), timeout=10)
+                                    self.assertEqual(proc.returncode, -signal.SIGKILL, f'hook {i} 未 kill 整個 group')
+                                group.drain()
+                                if i in (0, 1):
+                                    group.wait_started(i)
+                                    if i == 1:
+                                        group.release_first()
+                            messages = [f'第{i}則'.encode() for i in range(runs)]
+                            missing = group.missing(messages)
+                            group.drain()
+                            metrics.update(runs=runs, missing=missing, tts_started=len(group.started),
+                                           tts_done=len(group.done))
+                            self.assertEqual(missing, [], f'{len(missing)}/{runs} 則漏收，完整集合={missing}')
+                            for i, message in enumerate(messages):
+                                self.assertIn(message, group.data, f'第 {i} 則未收到')
+                                self.assertIn(i, group.done, f'第 {i} 則 TTS 未寫完')
+                                self.assertNotEqual(group.started[i]['pgid'], hook_groups[i], f'第 {i} 則仍在 hook group')
+                        finally:
+                            group.close()
+                finally:
+                    print('[voice-group] ' + json.dumps(metrics, ensure_ascii=False), flush=True)
 
 if __name__ == "__main__":
     unittest.main()
